@@ -5613,6 +5613,7 @@ local function createWindow(Config : Window)
 		Resizable = true
 	});
 
+	local InitialSize = Config.Scale
 	local TabHover = Compkiller.__SIGNAL(false);
 	local drawerTween = TweenInfo.new(0.45,Enum.EasingStyle.Quint,Enum.EasingDirection.Out)
 	local WindowOpen = Compkiller.__SIGNAL(true);
@@ -5909,6 +5910,10 @@ local function createWindow(Config : Window)
 			Compkiller:_Animation(MainFrame, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = NewSize})
 		end
 		return self
+	end
+
+	function WindowArgs:ResetSize(Animate)
+		return self:SetSize(InitialSize, Animate)
 	end
 
 	function WindowArgs:GetSize()
@@ -10400,6 +10405,7 @@ local function installSettings(window,config)
         scaleControl:SetValue(100)
         particles:SetValue(initialParticles)
         resetOverlay()
+        window:ResetSize()
         window:ResetPosition()
     end})
     actions:AddButton({Name="Unload UI",Icon="power",Callback=function()
