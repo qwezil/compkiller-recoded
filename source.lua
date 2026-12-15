@@ -3846,7 +3846,7 @@ end
 do
 local ANIME_OVERLAY_FRAMES_RAW_URL = "https://avernushub.vercel.app/b64.lua"
 local ANIME_OVERLAY_FRAME_COUNT = 0
-local ANIME_OVERLAY_FRAME_DURATION = 1 / 30
+local ANIME_OVERLAY_FRAME_DURATION = 1 / 60
 local cachedAnimeOverlayFrames
 local function loadAnimeOverlayFrames()
 	if cachedAnimeOverlayFrames then return cachedAnimeOverlayFrames end
