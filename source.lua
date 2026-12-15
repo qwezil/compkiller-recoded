@@ -2989,8 +2989,7 @@ function Compkiller:_LoadOption(Value , TabSignal)
 			Keybind.SetValue(Selected);
 
 			IsBinding = false;
-			Compkiller._IsCapturingKey = false;
-
+			task.defer(function() Compkiller._IsCapturingKey = false end)
 			Config.Callback(KeyName);
 		end);
 
@@ -3323,322 +3322,509 @@ function Compkiller:_LoadOption(Value , TabSignal)
 	return Args;
 end;
 
-function Compkiller:_LoadDropdown(BaseParent: TextButton , Callback: () -> any)
+function Compkiller:_Track(Group, Element, Property)
+	local entry = {
+		Element = Element,
+		Property = Property
+	};
+
+	table.insert(Group, entry);
+
+	Element.Destroying:Connect(function()
+		local index = table.find(Group, entry);
+
+		if index then
+			table.remove(Group, index);
+		end;
+	end);
+end;
+
+function Compkiller:_LoadDropdown(BaseParent: TextButton , Callback: (any) -> any)
 	local Window = Compkiller:_GetWindowFromElement(BaseParent);
 	local BaseZ_Index = BaseParent.ZIndex + (math.random(1,15) * 100);
+
+	local ROW_HEIGHT = 22;
+	local ROW_GAP = 1;
+	local ROW_PITCH = ROW_HEIGHT + ROW_GAP;
+	local PAD = 4;
+	local MAX_HEIGHT = 180;
+	local SHIFT = 8;
+
+	local OpenInfo = TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
+	local CloseInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+	local RowInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out);
+	local FastInfo = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out);
+	local PopInfo = TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out);
 
 	local DropdownWindow = Instance.new("Frame")
 	local UIStroke = Instance.new("UIStroke")
 	local UICorner = Instance.new("UICorner")
-	local ScrollingFrame = Instance.new("ScrollingFrame")
+	local List = Instance.new("ScrollingFrame")
 	local UIListLayout = Instance.new("UIListLayout")
-	local ToggleDb = Compkiller.__SIGNAL(false);
-	local EventOut = Compkiller.__SIGNAL(0);
+	local ClickBlocker = Instance.new("TextButton")
+	local EventOut = Compkiller.__SIGNAL(false);
 
 	DropdownWindow.Name = Compkiller:_RandomString()
 	DropdownWindow.Parent = Window
 	DropdownWindow.BackgroundColor3 = Compkiller.Colors.BlockBackground
-	DropdownWindow.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	DropdownWindow.BackgroundTransparency = 1
 	DropdownWindow.BorderSizePixel = 0
+	DropdownWindow.ClipsDescendants = true
 	DropdownWindow.Position = UDim2.new(123, 0, 123, 0)
-	DropdownWindow.Size = UDim2.new(0, 190, 0, 200)
+	DropdownWindow.Size = UDim2.new(0, 190, 0, 30)
 	DropdownWindow.ZIndex = BaseZ_Index
 	DropdownWindow.Active = true
+	DropdownWindow.Visible = false
 
-	table.insert(Compkiller.Elements.BlockBackground,{
-		Element = DropdownWindow,
-		Property = "BackgroundColor3"
-	});
-
+	Compkiller:_Track(Compkiller.Elements.BlockBackground, DropdownWindow, "BackgroundColor3");
 	Compkiller:_AddDragBlacklist(DropdownWindow);
-	Compkiller:_AddPropertyEvent(DropdownWindow,function(v)
-		DropdownWindow.Visible = v;
-	end)
 
 	UIStroke.Color = Compkiller.Colors.HighStrokeColor
+	UIStroke.Transparency = 1
 	UIStroke.Parent = DropdownWindow
 
-	table.insert(Compkiller.Elements.HighStrokeColor , {
-		Element = UIStroke,
-		Property = "Color"
-	})
+	Compkiller:_Track(Compkiller.Elements.HighStrokeColor, UIStroke, "Color");
 
 	UICorner.CornerRadius = UDim.new(0, 6)
 	UICorner.Parent = DropdownWindow
 
-	ScrollingFrame.Parent = DropdownWindow
-	ScrollingFrame.Active = true
-	ScrollingFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-	ScrollingFrame.BackgroundTransparency = 1.000
-	ScrollingFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
-	ScrollingFrame.BorderSizePixel = 0
-	ScrollingFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
-	ScrollingFrame.Size = UDim2.new(1, -5, 1, -5)
-	ScrollingFrame.ZIndex = BaseZ_Index + 5
-	ScrollingFrame.BottomImage = ""
-	ScrollingFrame.ScrollBarThickness = 0
-	ScrollingFrame.TopImage = ""
+	ClickBlocker.Name = "ClickBlocker"
+	ClickBlocker.Parent = DropdownWindow
+	ClickBlocker.BackgroundTransparency = 1
+	ClickBlocker.Size = UDim2.new(1, 0, 1, 0)
+	ClickBlocker.ZIndex = BaseZ_Index + 1
+	ClickBlocker.Text = ""
+	ClickBlocker.AutoButtonColor = false
 
-	local clickBlocker = Instance.new("TextButton")
-	clickBlocker.Name = "ClickBlocker"
-	clickBlocker.Parent = DropdownWindow
-	clickBlocker.BackgroundTransparency = 1
-	clickBlocker.Size = UDim2.new(1, 0, 1, 0)
-	clickBlocker.ZIndex = BaseZ_Index - 1
-	clickBlocker.Text = ""
-	clickBlocker.AutoButtonColor = false
+	List.Name = Compkiller:_RandomString()
+	List.Parent = DropdownWindow
+	List.Active = true
+	List.BackgroundTransparency = 1
+	List.BorderSizePixel = 0
+	List.Position = UDim2.fromOffset(0, PAD)
+	List.Size = UDim2.new(1, 0, 1, -PAD * 2)
+	List.ZIndex = BaseZ_Index + 5
+	List.CanvasSize = UDim2.new()
+	List.ScrollBarThickness = 2
+	List.ScrollBarImageTransparency = 0.4
+	List.ScrollBarImageColor3 = Compkiller.Colors.LineColor
+	List.ScrollingDirection = Enum.ScrollingDirection.Y
+	List.ElasticBehavior = Enum.ElasticBehavior.Never
+	List.TopImage = ""
+	List.BottomImage = ""
 
-	UIListLayout.Parent = ScrollingFrame
+	Compkiller:_Track(Compkiller.Elements.LineColor, List, "ScrollBarImageColor3");
+
+	UIListLayout.Parent = List
 	UIListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	UIListLayout.Padding = UDim.new(0, 10)
+	UIListLayout.Padding = UDim.new(0, ROW_GAP)
 
-	UIListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
-		ScrollingFrame.CanvasSize = UDim2.fromOffset(UIListLayout.AbsoluteContentSize.X,UIListLayout.AbsoluteContentSize.Y)
-	end);
+	local Rows = {};
+	local State = {};
+	local Default = nil;
+	local Values = {};
+	local Snapshot = {};
+	local IsMulti = false;
+	local IsOpen = false;
+	local Dirty = true;
+	local Generation = 0;
 
-	local ToggleUI = function(bool)
-		local IsSame = ToggleDb:GetValue() == bool;
-
-		EventOut:Fire(bool);
-		ToggleDb:Fire(bool);
-
-		local MUL = Window.AbsoluteSize.Y / 2;
-
-		local MainPosition = UDim2.fromOffset(BaseParent.AbsolutePosition.X + 1,BaseParent.AbsolutePosition.Y + 80);
-		local DropPosition = UDim2.fromOffset(MainPosition.X.Offset,MainPosition.Y.Offset + 25);
-
-		if MainPosition.Y.Offset > MUL then
-			MainPosition = UDim2.fromOffset(BaseParent.AbsolutePosition.X + 1,BaseParent.AbsolutePosition.Y + 55);
-			DropPosition = UDim2.fromOffset(MainPosition.X.Offset,MainPosition.Y.Offset - 25);
-
-			DropdownWindow.AnchorPoint = Vector2.new(0,1);
+	local apply = function(object, properties, info)
+		if info then
+			Compkiller:_Animation(object, info, properties);
 		else
-			DropdownWindow.AnchorPoint = Vector2.zero;
-		end;
-
-		if bool then
-			if not IsSame then
-				DropdownWindow.Position = DropPosition;
+			for property, value in next, properties do
+				object[property] = value;
 			end;
-
-			Compkiller:_Animation(DropdownWindow,TweenInfo.new(0.2),{
-				BackgroundTransparency = 0,
-				Position = MainPosition,
-				Size = UDim2.new(0, BaseParent.AbsoluteSize.X - 1, 0, math.clamp(UIListLayout.AbsoluteContentSize.Y + 10,10 , 200))
-			})
-
-			Compkiller:_Animation(UIStroke,TweenInfo.new(0.2),{
-				Transparency = 0
-			})
-		else
-			Compkiller:_Animation(DropdownWindow,TweenInfo.new(0.2),{
-				BackgroundTransparency = 1,
-				Position = DropPosition,
-				Size = UDim2.new(0, BaseParent.AbsoluteSize.X - 1, 0, math.clamp(UIListLayout.AbsoluteContentSize.Y / 1.5, 10 , 200))
-			})
-
-			Compkiller:_Animation(UIStroke,TweenInfo.new(0.2),{
-				Transparency = 1
-			})
 		end;
 	end;
 
-	ToggleUI(false)
+	local inDefault = function(value)
+		if typeof(Default) == "table" then
+			return Default[value] == true or table.find(Default, value) ~= nil;
+		end;
 
-	local SpamUpdate,_Delay = false , tick();
-	local __signals = {};
-	local Default = nil;
-	local Values = nil;
-	local IsMulti = false;
+		return Default == value;
+	end;
 
-	local DrawButton = function()
-		local DropdownItem = Instance.new("Frame")
-		local BlockText = Instance.new("TextLabel")
-		local BlockLine = Instance.new("Frame")
+	local readSelection = function()
+		table.clear(State);
 
-		DropdownItem.Name = Compkiller:_RandomString()
-		DropdownItem.BackgroundTransparency = 1.000
-		DropdownItem.BorderColor3 = Color3.fromRGB(0, 0, 0)
-		DropdownItem.BorderSizePixel = 0
-		DropdownItem.Size = UDim2.new(1, -1, 0, 20)
-		DropdownItem.ZIndex = BaseZ_Index + 6
-		DropdownItem.Active = true
+		for _, value in ipairs(Values) do
+			State[value] = inDefault(value);
+		end;
+	end;
 
-		BlockText.Name = Compkiller:_RandomString()
-		BlockText.Parent = DropdownItem
-		BlockText.AnchorPoint = Vector2.new(0, 0.5)
-		BlockText.BackgroundTransparency = 1.000
-		BlockText.BorderColor3 = Color3.fromRGB(0, 0, 0)
-		BlockText.BorderSizePixel = 0
-		BlockText.Position = UDim2.new(0, 5, 0.5, 0)
-		BlockText.Size = UDim2.new(1, -10, 0, 25)
-		BlockText.ZIndex = BaseZ_Index + 6
-		BlockText.Font = Enum.Font.GothamMedium
-		BlockText.Text = ""
-		BlockText.TextColor3 = Compkiller.Colors.SwitchColor
-		BlockText.TextSize = 13.000
-		BlockText.TextTransparency = 0.500
-		BlockText.TextXAlignment = Enum.TextXAlignment.Left
-
-		table.insert(Compkiller.Elements.SwitchColor , {
-			Element = BlockText,
-			Property = 'TextColor3'
-		});
-
-		BlockLine.Name = Compkiller:_RandomString()
-		BlockLine.Parent = DropdownItem
-		BlockLine.Visible = false
-		BlockLine.AnchorPoint = Vector2.new(0.5, 1)
-		BlockLine.BackgroundColor3 = Compkiller.Colors.LineColor
-		BlockLine.BackgroundTransparency = 0.500
-		BlockLine.BorderColor3 = Color3.fromRGB(0, 0, 0)
-		BlockLine.BorderSizePixel = 0
-		BlockLine.Position = UDim2.new(0.5, 0, 1, 0)
-		BlockLine.Size = UDim2.new(1, -6, 0, 1)
-		BlockLine.ZIndex = BaseZ_Index + 7
-
-		table.insert(Compkiller.Elements.LineColor,{
-			Element = BlockLine,
-			Property = "BackgroundColor3"
-		});
+	local targets = function(row)
+		local hot = row.Hover and IsOpen;
 
 		return {
-			BlockText = BlockText,
-			DropdownItem = DropdownItem,
-			BlockLine = BlockLine,
+			Label = {TextTransparency = row.Selected and 0 or (hot and 0.15 or 0.45)},
+			Check = {ImageTransparency = row.Selected and 0 or 1},
+			Scale = {Scale = row.Selected and 1 or 0.6},
+			Item = {BackgroundTransparency = hot and 0.5 or 1},
 		};
 	end;
 
-	local ClearDropdown = function()
-		for i,v in next , ScrollingFrame:GetChildren() do
-			if v:IsA('Frame') then
-				v:Destroy();
-			end;
+	local paint = function(row, animate)
+		local goal = targets(row);
+
+		apply(row.Label, goal.Label, animate and FastInfo or nil);
+		apply(row.Check, goal.Check, animate and FastInfo or nil);
+		apply(row.Item, goal.Item, animate and FastInfo or nil);
+		apply(row.Scale, goal.Scale, animate and (row.Selected and PopInfo or FastInfo) or nil);
+	end;
+
+	local geometry = function()
+		local count = #Rows;
+		local content = (count > 0 and (count * ROW_PITCH - ROW_GAP) or 0) + PAD * 2;
+		local height = math.clamp(content, 10, MAX_HEIGHT);
+		local width = BaseParent.AbsoluteSize.X - 1;
+
+		local MainPosition = UDim2.fromOffset(BaseParent.AbsolutePosition.X + 1, BaseParent.AbsolutePosition.Y + 80);
+		local Flip = false;
+
+		if MainPosition.Y.Offset > Window.AbsoluteSize.Y / 2 then
+			MainPosition = UDim2.fromOffset(BaseParent.AbsolutePosition.X + 1, BaseParent.AbsolutePosition.Y + 55);
+			Flip = true;
 		end;
 
-		for i,v in next,  __signals do
-			v:Disconnect();
-		end;
-		table.clear(__signals)
+		local DropPosition = MainPosition + UDim2.fromOffset(0, Flip and -SHIFT or SHIFT);
+
+		return {
+			Width = width,
+			Height = height,
+			Content = count * ROW_PITCH - ROW_GAP,
+			Main = MainPosition,
+			Drop = DropPosition,
+			Flip = Flip,
+		};
 	end;
 
-	local IsDefault = function(v)
-		return (typeof(Default) == 'table' and (Default[v] or table.find(Default,v))) or Default == v;
-	end;
+	local setOpen;
 
-	local MatchDefault = function(v,DataFrame)
-		return (typeof(DataFrame) == 'table' and (DataFrame[v] or table.find(DataFrame,v))) or DataFrame == v;
-	end;
-
-	local UpdateDropdown = function()
-		local DataFrame;
-
+	local choose = function(row)
 		if IsMulti then
-			DataFrame = {};
+			State[row.Value] = not State[row.Value];
+			row.Selected = State[row.Value];
+
+			paint(row, true);
+
+			Callback(table.clone(State));
+
+			return;
 		end;
 
-		for i,v in next , Values do
-			local bth = DrawButton();
+		if row.Selected then
+			local current = Generation;
 
-			bth.BlockText.Text = tostring(v);
-
-			bth.DropdownItem.Parent = ScrollingFrame;
-
-			bth.Value = v;
-
-			table.insert(__signals , ToggleDb:Connect(function(bool)
-				if bool then
-					Compkiller:_Animation(bth.BlockText,TweenInfo.new(0.2),{
-						TextTransparency = ((IsDefault(v) or MatchDefault(v,DataFrame)) and 0) or 0.5
-					});
-
-					Compkiller:_Animation(bth.BlockLine,TweenInfo.new(0.2),{
-						BackgroundTransparency = 0
-					});
-				else
-					Compkiller:_Animation(bth.BlockText,TweenInfo.new(0.2),{
-						TextTransparency = 1
-					});
-
-					Compkiller:_Animation(bth.BlockLine,TweenInfo.new(0.2),{
-						BackgroundTransparency = 1
-					});
+			task.delay(0.08, function()
+				if current == Generation then
+					setOpen(false);
 				end;
-			end));
+			end);
 
-			if ToggleDb:GetValue() then
-				Compkiller:_Animation(bth.BlockText,TweenInfo.new(0.2),{
-					TextTransparency = ((IsDefault(v) or MatchDefault(v,DataFrame)) and 0) or 0.5
-				});
+			return;
+		end;
+
+		for _, other in ipairs(Rows) do
+			local match = other == row;
+
+			State[other.Value] = match;
+
+			if other.Selected ~= match then
+				other.Selected = match;
+				paint(other, true);
 			end;
+		end;
 
-			if IsDefault(v) and not IsMulti then
-				DataFrame = bth;
+		Default = row.Value;
+
+		Callback(row.Value);
+
+		local current = Generation;
+
+		task.delay(0.1, function()
+			if current == Generation then
+				setOpen(false);
 			end;
+		end);
+	end;
 
-			if IsMulti then
-				if IsDefault(v) or MatchDefault(v,DataFrame) then
-					DataFrame[v] = true;
+	local makeRow = function(value, index)
+		local Item = Instance.new("Frame")
+		local ItemCorner = Instance.new("UICorner")
+		local Label = Instance.new("TextLabel")
+		local Check = Instance.new("ImageLabel")
+		local Scale = Instance.new("UIScale")
+
+		Item.Name = Compkiller:_RandomString()
+		Item.Parent = List
+		Item.BackgroundColor3 = Compkiller.Colors.MouseEnter
+		Item.BackgroundTransparency = 1
+		Item.BorderSizePixel = 0
+		Item.LayoutOrder = index
+		Item.Size = UDim2.new(1, -8, 0, ROW_HEIGHT)
+		Item.ZIndex = BaseZ_Index + 6
+		Item.Active = true
+
+		ItemCorner.CornerRadius = UDim.new(0, 4)
+		ItemCorner.Parent = Item
+
+		Label.Name = Compkiller:_RandomString()
+		Label.Parent = Item
+		Label.AnchorPoint = Vector2.new(0, 0.5)
+		Label.BackgroundTransparency = 1
+		Label.BorderSizePixel = 0
+		Label.Position = UDim2.new(0, 9, 0.5, 0)
+		Label.Size = UDim2.new(1, -32, 1, 0)
+		Label.ZIndex = BaseZ_Index + 7
+		Label.Font = Enum.Font.GothamMedium
+		Label.Text = tostring(value)
+		Label.TextColor3 = Compkiller.Colors.SwitchColor
+		Label.TextSize = 12
+		Label.TextTransparency = 1
+		Label.TextTruncate = Enum.TextTruncate.AtEnd
+		Label.TextXAlignment = Enum.TextXAlignment.Left
+
+		Compkiller:_Track(Compkiller.Elements.SwitchColor, Label, "TextColor3");
+
+		Check.Name = Compkiller:_RandomString()
+		Check.Parent = Item
+		Check.AnchorPoint = Vector2.new(1, 0.5)
+		Check.BackgroundTransparency = 1
+		Check.BorderSizePixel = 0
+		Check.Position = UDim2.new(1, -8, 0.5, 0)
+		Check.Size = UDim2.fromOffset(12, 12)
+		Check.ZIndex = BaseZ_Index + 7
+		Check.Image = "rbxassetid://10709790644"
+		Check.ImageColor3 = Compkiller.Colors.Highlight
+		Check.ImageTransparency = 1
+
+		Compkiller:_Track(Compkiller.Elements.Highlight, Check, "ImageColor3");
+
+		Scale.Scale = 0.6
+		Scale.Parent = Check
+
+		local row = {
+			Item = Item,
+			Label = Label,
+			Check = Check,
+			Scale = Scale,
+			Value = value,
+			Index = index,
+			Selected = State[value] == true,
+			Hover = false,
+		};
+
+		paint(row, false);
+
+		local Hit = Compkiller:_Input(Item, function()
+			choose(row);
+		end);
+
+		Hit.MouseEnter:Connect(function()
+			row.Hover = true;
+			Item.BackgroundColor3 = Compkiller.Colors.MouseEnter;
+
+			if IsOpen then
+				paint(row, true);
+			end;
+		end);
+
+		Hit.MouseLeave:Connect(function()
+			row.Hover = false;
+
+			if IsOpen then
+				paint(row, true);
+			end;
+		end);
+
+		return row;
+	end;
+
+	local build = function()
+		for _, row in ipairs(Rows) do
+			row.Item:Destroy();
+		end;
+
+		table.clear(Rows);
+		readSelection();
+
+		for index, value in ipairs(Values) do
+			table.insert(Rows, makeRow(value, index));
+		end;
+
+		List.CanvasSize = UDim2.fromOffset(0, math.max(0, #Rows * ROW_PITCH - ROW_GAP));
+
+		Dirty = false;
+	end;
+
+	local syncRows = function(animate)
+		readSelection();
+
+		for _, row in ipairs(Rows) do
+			local selected = State[row.Value] == true;
+
+			if row.Selected ~= selected then
+				row.Selected = selected;
+				paint(row, animate);
+			end;
+		end;
+	end;
+
+	local reveal = function(show, view, generation)
+		local top = List.CanvasPosition.Y;
+		local ordinal = 0;
+
+		for index, row in ipairs(Rows) do
+			local y = (index - 1) * ROW_PITCH;
+			local visible = y + ROW_HEIGHT > top and y < top + view;
+
+			if show then
+				if visible then
+					ordinal += 1;
+
+					row.Label.TextTransparency = 1;
+					row.Label.Position = UDim2.new(0, 3, 0.5, 0);
+					row.Check.ImageTransparency = 1;
+					row.Item.BackgroundTransparency = 1;
+
+					task.delay(math.min((ordinal - 1) * 0.016, 0.12), function()
+						if generation ~= Generation or not row.Item.Parent then
+							return;
+						end;
+
+						local goal = targets(row);
+
+						goal.Label.Position = UDim2.new(0, 9, 0.5, 0);
+
+						Compkiller:_Animation(row.Label, RowInfo, goal.Label);
+						Compkiller:_Animation(row.Check, RowInfo, goal.Check);
+						Compkiller:_Animation(row.Item, RowInfo, goal.Item);
+					end);
 				else
-					DataFrame[v] = false;
+					row.Label.Position = UDim2.new(0, 9, 0.5, 0);
+					paint(row, false);
 				end;
-
-				Compkiller:_Animation(bth.BlockText,TweenInfo.new(0.2),{
-					TextTransparency = ((MatchDefault(v,DataFrame)) and 0) or 0.5
-				});
-
-				Compkiller:_Input(bth.DropdownItem,function()
-					DataFrame[v] = not DataFrame[v];
-
-					Compkiller:_Animation(bth.BlockText,TweenInfo.new(0.2),{
-						TextTransparency = ((MatchDefault(v,DataFrame)) and 0) or 0.5
-					});
-
-					Callback(DataFrame)
-				end);
 			else
-				Compkiller:_Input(bth.DropdownItem,function()
-					if DataFrame then
-						Compkiller:_Animation(DataFrame.BlockText,TweenInfo.new(0.2),{
-							TextTransparency = ((IsDefault(v) or MatchDefault(v,DataFrame)) and 0) or 0.5
-						});
-					end;
+				row.Hover = false;
 
-					Default = v;
-
-					DataFrame = bth;
-
-					Compkiller:_Animation(bth.BlockText,TweenInfo.new(0.2),{
-						TextTransparency = ((IsDefault(v) or MatchDefault(v,DataFrame)) and 0) or 0.5
-					});
-
-					Callback(DataFrame.Value)
-				end);
+				if visible then
+					Compkiller:_Animation(row.Label, FastInfo, {TextTransparency = 1});
+					Compkiller:_Animation(row.Check, FastInfo, {ImageTransparency = 1});
+					Compkiller:_Animation(row.Item, FastInfo, {BackgroundTransparency = 1});
+				else
+					row.Label.TextTransparency = 1;
+					row.Check.ImageTransparency = 1;
+					row.Item.BackgroundTransparency = 1;
+				end;
 			end;
+		end;
+	end;
+
+	setOpen = function(state)
+		if state == IsOpen then
+			return;
+		end;
+
+		IsOpen = state;
+		Generation += 1;
+
+		local generation = Generation;
+
+		EventOut:Fire(state);
+
+		if state then
+			if Dirty then
+				build();
+			end;
+
+			local place = geometry();
+
+			DropdownWindow.AnchorPoint = place.Flip and Vector2.new(0, 1) or Vector2.zero;
+			DropdownWindow.Size = UDim2.fromOffset(place.Width, place.Height);
+			DropdownWindow.Position = place.Drop;
+			DropdownWindow.Visible = true;
+
+			local view = place.Height - PAD * 2;
+			local focus = 0;
+
+			for _, row in ipairs(Rows) do
+				if row.Selected then
+					focus = (row.Index - 1) * ROW_PITCH - (view - ROW_HEIGHT) / 2;
+					break;
+				end;
+			end;
+
+			List.CanvasPosition = Vector2.new(0, math.clamp(focus, 0, math.max(0, place.Content - view)));
+
+			reveal(true, view, generation);
+
+			Compkiller:_Animation(DropdownWindow, OpenInfo, {
+				BackgroundTransparency = 0,
+				Position = place.Main,
+			});
+
+			Compkiller:_Animation(UIStroke, OpenInfo, {
+				Transparency = 0,
+			});
+		else
+			local place = geometry();
+
+			reveal(false, place.Height - PAD * 2, generation);
+
+			Compkiller:_Animation(DropdownWindow, CloseInfo, {
+				BackgroundTransparency = 1,
+				Position = place.Drop,
+			});
+
+			Compkiller:_Animation(UIStroke, CloseInfo, {
+				Transparency = 1,
+			});
+
+			task.delay(CloseInfo.Time + 0.02, function()
+				if generation == Generation then
+					DropdownWindow.Visible = false;
+				end;
+			end);
 		end;
 	end;
 
 	BaseParent.MouseButton1Click:Connect(function()
-		if SpamUpdate then
-			ClearDropdown();
-			UpdateDropdown();
-		end;
-
-		ToggleUI(true);
-
-		if not ToggleDb:GetValue() then
-			ToggleUI(false);
-		end
+		setOpen(not IsOpen);
 	end);
 
-	UserInputService.InputBegan:Connect(function(Input)
+	local InputConnection = UserInputService.InputBegan:Connect(function(Input)
+		if not IsOpen then
+			return;
+		end;
+
 		if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-			if not Compkiller:_IsMouseOverFrame(DropdownWindow) then
-				ToggleUI(false);
+			if not Compkiller:_IsMouseOverFrame(DropdownWindow) and not Compkiller:_IsMouseOverFrame(BaseParent) then
+				setOpen(false);
 			end;
 		end;
 	end);
+
+	DropdownWindow.Destroying:Connect(function()
+		InputConnection:Disconnect();
+	end);
+
+	local sameValues = function(a, b)
+		if #a ~= #b then
+			return false;
+		end;
+
+		for index, value in ipairs(a) do
+			if b[index] ~= value then
+				return false;
+			end;
+		end;
+
+		return true;
+	end;
 
 	local Args = {};
 
@@ -3646,35 +3832,39 @@ function Compkiller:_LoadDropdown(BaseParent: TextButton , Callback: () -> any)
 		Default = v;
 	end;
 
-	function Args:SetData(Def,Val,Multi,Vis)
-		if Vis and ((tick() - _Delay) <= 0.5 or #Val > 10) then
-			_Delay = tick();
-			SpamUpdate = true;
-		else
-			SpamUpdate = false;
+	function Args:SetData(Def, Val, Multi, Vis)
+		Val = Val or {};
+
+		if IsMulti ~= Multi or not sameValues(Snapshot, Val) then
+			Dirty = true;
 		end;
 
 		IsMulti = Multi;
 		Default = Def;
 		Values = Val;
+		Snapshot = table.clone(Val);
 
-		if Vis and not SpamUpdate then
-			ClearDropdown();
-			UpdateDropdown();
+		if Vis then
+			if Dirty then
+				build();
+			else
+				syncRows(IsOpen);
+			end;
 		end;
 	end;
 
 	function Args:Refersh()
-		ClearDropdown();
-		UpdateDropdown();
+		build();
 	end;
 
 	function Args:Close()
-		ToggleUI(false);
+		setOpen(false);
 	end;
 
 	Compkiller:_RegisterOverlay(Window , function()
-		if ToggleDb:GetValue() then ToggleUI(false) end
+		if IsOpen then
+			setOpen(false);
+		end;
 	end);
 
 	Args.EventOut = EventOut;
@@ -3899,8 +4089,7 @@ function Compkiller:_LoadElement(Parent: Frame , EnabledLine: boolean , Signal)
 			Keybind.SetValue(Selected);
 
 			IsBinding = false;
-			Compkiller._IsCapturingKey = false;
-
+			task.defer(function() Compkiller._IsCapturingKey = false end)
 			Config.Callback(KeyName);
 		end);
 
@@ -4886,33 +5075,33 @@ function Compkiller:_LoadElement(Parent: Frame , EnabledLine: boolean , Signal)
 				return "None"
 			end
 
-			local Out
-
 			if typeof(value) == "table" then
+				local names = {}
+
 				if #value > 0 then
-					local x = {}
-
-					for _, v in next, value do
-						table.insert(x, PrettyDropdownValue(v))
+					for _, v in ipairs(value) do
+						table.insert(names, PrettyDropdownValue(v))
 					end
-
-					Out = table.concat(x, " , ")
 				else
-					local x = {}
-
-					for i, v in next, value do
-						if v == true then
-							table.insert(x, PrettyDropdownValue(i))
+					for _, item in ipairs(Config.Values) do
+						if value[item] == true then
+							table.insert(names, PrettyDropdownValue(item))
 						end
 					end
-
-					Out = table.concat(x, " , ")
 				end
-			else
-				Out = PrettyDropdownValue(value)
+
+				if #names == 0 then
+					return "None"
+				end
+
+				if #names > 2 then
+					return names[1] .. ", " .. names[2] .. " +" .. (#names - 2)
+				end
+
+				return table.concat(names, ", ")
 			end
 
-			return Out
+			return PrettyDropdownValue(value)
 		end
 
 		local Dropdown = Instance.new("Frame")
@@ -5027,8 +5216,9 @@ function Compkiller:_LoadElement(Parent: Frame , EnabledLine: boolean , Signal)
 		ValueText.BorderColor3 = Color3.fromRGB(0, 0, 0)
 		ValueText.BorderSizePixel = 0
 		ValueText.Position = UDim2.new(0.5, 0, 0.5, 0)
-		ValueText.Size = UDim2.new(1, -10, 0, 15)
+		ValueText.Size = UDim2.new(1, -28, 0, 15)
 		ValueText.ZIndex = Zindex + 8
+		ValueText.TextTruncate = Enum.TextTruncate.AtEnd
 		ValueText.Font = Enum.Font.Gotham
 		ValueText.Text = DaTabarser(Config.Default)
 		ValueText.TextColor3 = Compkiller.Colors.SwitchColor
@@ -5061,6 +5251,18 @@ function Compkiller:_LoadElement(Parent: Frame , EnabledLine: boolean , Signal)
 			});
 		end);
 
+		local pushValue = function()
+			ValueText.Text = DaTabarser(Config.Default);
+
+			if Signal:GetValue() then
+				ValueText.TextTransparency = 0.6;
+
+				Compkiller:_Animation(ValueText,TweenInfo.new(0.2,Enum.EasingStyle.Quint),{
+					TextTransparency = 0
+				});
+			end;
+		end;
+
 		local repi;
 		local Button = Compkiller:_Input(ValueItems);
 
@@ -5070,21 +5272,21 @@ function Compkiller:_LoadElement(Parent: Frame , EnabledLine: boolean , Signal)
 			repi:SetData(Config.Default,Config.Values,Config.Multi,false);
 			repi:SetDefault(Config.Default);
 
-			ValueText.Text = DaTabarser(Config.Default);
+			pushValue();
 
 			Config.Callback(Config.Default);
 		end);
 
 		repi.EventOut:Connect(function(v)
-			if v then
-				Compkiller:_Animation(MainButton,TweenInfo.new(0.2),{
-					Rotation = -180
-				})
-			else
-				Compkiller:_Animation(MainButton,TweenInfo.new(0.2),{
-					Rotation = 0
-				})
-			end;
+			local info = TweenInfo.new(0.22,Enum.EasingStyle.Quint,Enum.EasingDirection.Out);
+
+			Compkiller:_Animation(MainButton,info,{
+				Rotation = v and -180 or 0
+			});
+
+			Compkiller:_Animation(UIStroke,info,{
+				Color = v and Compkiller.Colors.HighStrokeColor or Compkiller.Colors.StrokeColor
+			});
 		end)
 
 		repi:SetData(Config.Default,Config.Values,Config.Multi,false);
@@ -5097,7 +5299,7 @@ function Compkiller:_LoadElement(Parent: Frame , EnabledLine: boolean , Signal)
 		function Args:SetValue(Value)
 			Config.Default = selected(Value);
 
-			ValueText.Text = DaTabarser(Config.Default);
+			pushValue();
 
 			repi:SetData(Config.Default,Config.Values,Config.Multi,true);
 
@@ -5111,7 +5313,7 @@ function Compkiller:_LoadElement(Parent: Frame , EnabledLine: boolean , Signal)
 			elseif not table.find(Config.Values,Config.Default) then
 				Config.Default = Config.Values[1]
 			end
-			ValueText.Text = DaTabarser(Config.Default)
+			pushValue()
 			repi:SetData(Config.Default,Config.Values,Config.Multi,true);
 		end;
 
@@ -5429,6 +5631,7 @@ local function createWindow(Config : Window)
 
 	WindowArgs.Root = CompKiller;
 	WindowArgs.Frame = MainFrame;
+	WindowArgs.TabPanel = TabFrame
 
 	table.insert(Compkiller.Windows , CompKiller);
 
@@ -5475,7 +5678,7 @@ local function createWindow(Config : Window)
 		Property = "Color"
 	});
 
-	local TabFrameBaseTrans = 0.035;
+	local TabFrameBaseTrans = 0.04;
 
 	TabFrame.Active = true
 	TabFrame.Name = Compkiller:_RandomString()
@@ -5972,7 +6175,14 @@ local function createWindow(Config : Window)
 		signal:Fire(true)
 	end
 
-	function WindowArgs:DrawContainerTab(TabConfig : ContainerTab)
+	function WindowArgs:_OpenFirstPage()
+        if #self.Tabs == 2 and self.Tabs[1] == self.SettingsEntry then
+            local first = self.Tabs[2]
+            selectTab(first.Root, first.Remote)
+        end
+    end
+
+    function WindowArgs:DrawContainerTab(TabConfig : ContainerTab)
 		TabConfig = Compkiller.__CONFIG(TabConfig,{
 			Name = "Tab",
 			Icon = "eye",
@@ -8778,6 +8988,78 @@ function Compkiller:_Path(...)
 	return table.concat(args, "/");
 end;
 
+local Base64 = {} do
+	local b='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+	Base64.Encode = function(data)
+		return ((data:gsub('.', function(x)
+			local r,b='',x:byte()
+			for i=8,1,-1 do r=r..(b%2^i-b%2^(i-1)>0 and '1' or '0') end
+			return r;
+		end)..'0000'):gsub('%d%d%d?%d?%d?%d?', function(x)
+			if (#x < 6) then return '' end
+			local c=0
+			for i=1,6 do c=c+(x:sub(i,i)=='1' and 2^(6-i) or 0) end
+			return b:sub(c+1,c+1)
+		end)..({ '', '==', '=' })[#data%3+1])
+	end;
+	Base64.Decode = function(data)
+		data = string.gsub(data, '[^'..b..'=]', '')
+		return (data:gsub('.', function(x)
+			if (x == '=') then return '' end
+			local r,f='',(b:find(x)-1)
+			for i=6,1,-1 do r=r..(f%2^i-f%2^(i-1)>0 and '1' or '0') end
+			return r;
+		end):gsub('%d%d%d?%d?%d?%d?%d?%d?', function(x)
+			if (#x ~= 8) then return '' end
+			local c=0
+			for i=1,8 do c=c+(x:sub(i,i)=='1' and 2^(8-i) or 0) end
+			return string.char(c)
+		end))
+	end;
+end;
+
+local function decodeProfile(raw)
+    assert(type(raw) == "string" and #raw <= 4194304)
+    if not raw:match("^%s*[{%[]") then raw = Base64.Decode(raw) end
+    local data = HttpService:JSONDecode(raw)
+    assert(type(data) == "table")
+    return data
+end
+local function packProfile()
+    local data = {}
+    for flag,control in pairs(Compkiller.Flags) do
+        local v,extra = control:GetValue()
+        if type(v) == "table" and v.ColorPicker then
+            extra,v = v.ColorPicker.Transparency,v.ColorPicker.Color
+        end
+        local kind = typeof(v)
+        if kind == "Color3" then
+            v = {r=v.R,g=v.G,b=v.B}
+        elseif kind == "EnumItem" then
+            kind,v = "Enum",{i=tostring(v.EnumType),v=v.Name}
+        elseif kind == "UDim2" then
+            v = {xs=v.X.Scale,xo=v.X.Offset,ys=v.Y.Scale,yo=v.Y.Offset}
+        end
+        data[flag] = {_t=kind,_v=v,_ez=extra}
+    end
+    return data
+end
+local function unpackProfile(entry)
+    if entry._t then
+        local v = entry._v
+        if entry._t == "Color3" then return Color3.new(v.r,v.g,v.b),entry._ez end
+        if entry._t == "Enum" then return Enum[(v.i:gsub("^Enum%.",""))][v.v] end
+        if entry._t == "UDim2" then return UDim2.new(v.xs,v.xo,v.ys,v.yo) end
+        return v,entry._ez
+    end
+    local value = entry.Value
+    if value.Type == "ColorPicker" then
+        local c = value.Color3
+        return Color3.new(c.R,c.G,c.B),value.Transparency
+    end
+    assert(value.Type == "NormalElement")
+    return value.Value
+end
 local revisions = {}
 function Compkiller:ConfigManager(ConfigManager: ConfigManager) : ConfigFunctions
 	ConfigManager = Compkiller.__CONFIG(ConfigManager , {
@@ -8804,7 +9086,13 @@ function Compkiller:ConfigManager(ConfigManager: ConfigManager) : ConfigFunction
 	local function changed() revisions[Args.Directory] = Args:GetRevision()+1 end
 	local AutoPath = Compkiller:_Path(Args.Directory , "__autoload.json");
 
-	local function _readAuto()
+	local legacyAuto = Compkiller:_Path(ConfigManager.Directory,"autoload")
+    local function _readAuto()
+        if isfile(legacyAuto) then
+            local name = readfile(legacyAuto)
+            if name and name ~= "" then return {[name]=true} end
+            return {}
+        end
 		if isfile(AutoPath) then
 			local ok, decoded = pcall(function()
 				return HttpService:JSONDecode(readfile(AutoPath));
@@ -8822,6 +9110,12 @@ function Compkiller:ConfigManager(ConfigManager: ConfigManager) : ConfigFunction
 		end);
 		if ok then
 			writefile(AutoPath , enc);
+            local first = next(tbl)
+            if first and next(tbl,first) then
+                if isfile(legacyAuto) then delfile(legacyAuto) end
+            else
+                writefile(legacyAuto,first or "")
+            end
 		end;
 	end;
 
@@ -8832,16 +9126,9 @@ function Compkiller:ConfigManager(ConfigManager: ConfigManager) : ConfigFunction
 		});
 
 		if Config.Name == "__autoload.json" or not Config.Name:match("%S") or Config.Name:find("/",1,true) then return false end
-		local Flags = Compkiller:GetConfig("MK");
-
-		Flags["__INFORMATION"] = {
-			Type = "Information",
-			Author = Config.Author,
-			Name = Config.Name,
-			CreatedDate = Compkiller:GetDate()
-		};
-
-		if Args.EnableNotify then
+		local Flags = packProfile()
+        Flags.__info = {timestamp=os.time(),name=Config.Name,author=Config.Author}
+if Args.EnableNotify then
 			notify.new({
 				Title = "Configs",
 				Icon = Compkiller:_GetIcon('settings'),
@@ -8849,49 +9136,45 @@ function Compkiller:ConfigManager(ConfigManager: ConfigManager) : ConfigFunction
 			})
 		end
 
-		writefile(Compkiller:_Path(Args.Directory , Config.Name) , HttpService:JSONEncode(Flags));
+		writefile(Compkiller:_Path(Args.Directory , Config.Name) , Base64.Encode(HttpService:JSONEncode(Flags)));
 		changed()
+        return true
 	end;
 
 	function Args:LoadConfigFromString(str: string)
-		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, str)
-		if not ok or type(decoded) ~= "table" then return false, "Invalid config" end
-		local groups = {{},{},{},{}}
-		local errors = {}
-		for key, entry in pairs(decoded) do
-			if key ~= "__INFORMATION" then
-				if type(entry) ~= "table" or type(entry.Value) ~= "table" or not entry.Flag then
-					table.insert(errors,tostring(key))
-				else
-					local group = entry.Flag == "SelectTheme" and 1 or
-						(entry.Value.Type == "ColorPicker" and (entry.Flag == "ToggleColor" and 3 or 2) or 4)
-					table.insert(groups[group],entry)
-				end
-			end
-		end
-		for _,group in ipairs(groups) do
-			for _,entry in ipairs(group) do
-				local control = Compkiller.Flags[entry.Flag]
-				if control then
-					local success = pcall(function()
-						local value = entry.Value
-						if value.Type == "ColorPicker" then
-							local c = value.Color3
-							control:SetValue(Color3.new(c.R,c.G,c.B), value.Transparency)
-						elseif value.Type == "NormalElement" then
-							control:SetValue(value.Value)
-						else
-							error("Unknown control type")
-						end
-					end)
-					if not success then table.insert(errors,tostring(entry.Flag)) end
-				end
-			end
-		end
-		return #errors == 0, errors
-	end
+		local ok, data = pcall(decodeProfile,str)
+        if not ok then return false,"Invalid config" end
+        local queue, errors = {},{}
+        for key,entry in pairs(data) do
+            if key ~= "__info" and key ~= "__INFORMATION" and type(entry) == "table" then
+                local flag = entry.Flag or key
+                local control = Compkiller.Flags[flag]
+                if control then
+                    local valid,item = pcall(function()
+                        local value,extra = unpackProfile(entry)
+                        local current = control:GetValue()
+                        if type(current) == "table" and current.ColorPicker then current = current.ColorPicker.Color end
+                        if typeof(value) == "EnumItem" and type(current) == "string" then value = value.Name end
+                        assert(value ~= nil and (current == nil or typeof(current) == typeof(value)))
+                        if flag == "MenuKeybind" then assert(Enum.KeyCode[value] and value ~= "Unknown") end
+                        return {control=control,value=value,extra=extra,flag=flag}
+                    end)
+                    if valid then table.insert(queue,item) else table.insert(errors,flag) end
+                end
+            end
+        end
+        if #queue == 0 or #errors > 0 then return false,errors end
+        table.sort(queue,function(a,b)
+            if type(a.value) ~= type(b.value) then return type(a.value) < type(b.value) end
+            return tostring(a.flag) < tostring(b.flag)
+        end)
+        for _,item in ipairs(queue) do
+            if not pcall(item.control.SetValue,item.control,item.value,item.extra) then table.insert(errors,item.flag) end
+        end
+        return #errors == 0,errors
+    end
 
-	function Args:GetCurrentConfig()
+    function Args:GetCurrentConfig()
 		return Compkiller:GetConfig("MK")
 	end;
 
@@ -8905,10 +9188,14 @@ function Compkiller:ConfigManager(ConfigManager: ConfigManager) : ConfigFunction
 		if isfile(_path) then
 			local info = readfile(_path);
 
-			local ok, decoded = pcall(HttpService.JSONDecode,HttpService,info)
+			local ok, decoded = pcall(decodeProfile,info)
 			if not ok or type(decoded) ~= "table" then return false end
 
-			return decoded.__INFORMATION;
+			if decoded.__info then
+                local meta = decoded.__info
+                return {Type="Information",Name=ConfigName,Author=meta.author or "-",CreatedDate=os.date("%Y-%m-%d",meta.timestamp or os.time())}
+            end
+            return decoded.__INFORMATION;
 		end;
 
 		return false;
@@ -9434,8 +9721,401 @@ local function adaptPage(page, window)
 	return page
 end
 
+local ANIME_OVERLAY_FRAMES_RAW_URL = "https://avernushub.vercel.app/b64.lua"
+local ANIME_OVERLAY_FRAME_COUNT = 0
+local ANIME_OVERLAY_FRAME_DURATION = 1 / 30
+local cachedAnimeOverlayFrames
+local function loadAnimeOverlayFrames()
+	if cachedAnimeOverlayFrames then return cachedAnimeOverlayFrames end
+	local ok, frames = pcall(function()
+		return loadstring(game:HttpGet(ANIME_OVERLAY_FRAMES_RAW_URL))()
+	end)
+	if not ok then
+		error("[AvernusLib] Could not download/execute animation module: " .. tostring(frames), 2)
+	end
+	if type(frames) ~= "table" or #frames < 1 then
+		error("[AvernusLib] Animation module must return a non-empty table of Base64 frames", 2)
+	end
+	local sourceFrameCount = #frames
+	for frameIndex = 1, sourceFrameCount do
+		if type(frames[frameIndex]) ~= "string" then
+			error("[AvernusLib] Missing/invalid animation frame " .. tostring(frameIndex), 2)
+		end
+	end
+	ANIME_OVERLAY_FRAME_COUNT = sourceFrameCount
+	cachedAnimeOverlayFrames = frames
+	return cachedAnimeOverlayFrames
+end
+local ANIME_OVERLAY_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local ANIME_OVERLAY_LOOKUP = {}
+for i = 1, #ANIME_OVERLAY_ALPHABET do
+	ANIME_OVERLAY_LOOKUP[string.byte(ANIME_OVERLAY_ALPHABET, i)] = i - 1
+end
+local function decodeAnimeOverlayBase64(data)
+	local chunks = {}
+	local chunkCount = 0
+	local bytes = table.create(256)
+	local byteCount = 0
+	local buffer = 0
+	local bitCount = 0
+	local unpackValues = table.unpack or unpack
+	local function flushBytes()
+		if byteCount == 0 then return end
+		chunkCount += 1
+		chunks[chunkCount] = string.char(unpackValues(bytes, 1, byteCount))
+		table.clear(bytes)
+		byteCount = 0
+	end
+	for i = 1, #data do
+		local value = ANIME_OVERLAY_LOOKUP[string.byte(data, i)]
+		if value ~= nil then
+			buffer = buffer * 64 + value
+			bitCount += 6
+			if bitCount >= 8 then
+				bitCount -= 8
+				byteCount += 1
+				bytes[byteCount] = math.floor(buffer / (2 ^ bitCount)) % 256
+				buffer = buffer % (2 ^ bitCount)
+				if byteCount >= 256 then flushBytes() end
+			end
+		end
+	end
+	flushBytes()
+	return table.concat(chunks)
+end
+local cachedAnimeOverlayAssets
+local function getAnimeOverlayAssets()
+	if cachedAnimeOverlayAssets then return cachedAnimeOverlayAssets end
+	if type(env.writefile) ~= "function" then
+		return nil, "writefile is not available in this executor"
+	end
+	local assetLoaders = {}
+	if type(getcustomasset) == "function" then table.insert(assetLoaders, getcustomasset) end
+	if type(getsynasset) == "function" and getsynasset ~= getcustomasset then
+		table.insert(assetLoaders, getsynasset)
+	end
+	if #assetLoaders == 0 then
+		return nil, "getcustomasset/getsynasset is not available in this executor"
+	end
+	if type(env.makefolder) == "function" then pcall(env.makefolder, "AvernusLib") end
+	local assets = {}
+	local assetByPayload = {}
+	local encodedFrames = loadAnimeOverlayFrames()
+	for frameIndex, encodedFrame in ipairs(encodedFrames) do
+        if frameIndex % 4 == 0 then task.wait() end
+		local loadedAsset = assetByPayload[encodedFrame]
+		if not loadedAsset then
+			local imageData = decodeAnimeOverlayBase64(encodedFrame)
+			local fileName = string.format("MalfoidAnimation_Original180_v5_Frame_%03d.png", frameIndex)
+			local imagePath = "AvernusLib/" .. fileName
+			local wrote, writeResult = pcall(env.writefile, imagePath, imageData)
+			if not wrote or writeResult == false then
+				imagePath = "AvernusLib_" .. fileName
+				wrote, writeResult = pcall(env.writefile, imagePath, imageData)
+			end
+			if not wrote or writeResult == false then
+				return nil, "could not write animation frame " .. tostring(frameIndex)
+			end
+			for _, loader in ipairs(assetLoaders) do
+				local ok, asset = pcall(loader, imagePath)
+				if ok and type(asset) == "string" and asset ~= "" then
+					loadedAsset = asset
+					break
+				end
+			end
+			if not loadedAsset then
+				return nil, "getcustomasset/getsynasset could not load animation frame " .. tostring(frameIndex)
+			end
+			assetByPayload[encodedFrame] = loadedAsset
+		end
+		assets[frameIndex] = loadedAsset
+	end
+	cachedAnimeOverlayAssets = assets
+	return assets
+end
+
+local function installSettings(window,config)
+    local backend,configs = Compkiller,window.ConfigManager
+local function notify(title, content, duration)
+    return backend:Notification().new({
+        Title = title,
+        Content = content,
+        Icon = "bell",
+        Duration = duration or 3,
+    })
+end
+    local tab = window:DrawTab({Name="Settings",Icon="settings"})
+    window.SettingsEntry = window.Tabs[#window.Tabs]
+    window.SettingsEntry.Root.LayoutOrder = 1000000
+    local appearance = tab:DrawSection({Name="Interface",Position="left"})
+    local anime = tab:DrawSection({Name="Anime Overlay",Position="left"})
+    local storage = tab:DrawSection({Name="Configuration",Position="right"})
+    local transfer = tab:DrawSection({Name="Transfer",Position="right"})
+        local fontEntries = {
+            {"Builder Sans", "BuilderSans"},
+            {"Roboto Mono", "RobotoMono"}, {"Roboto", "Roboto"},
+            {"Roboto Condensed", "RobotoCondensed"}, {"Gotham", "Gotham"},
+            {"Gotham Medium", "GothamMedium"}, {"Gotham Bold", "GothamBold"},
+            {"Source Sans", "SourceSans"}, {"Source Sans Bold", "SourceSansBold"},
+            {"Source Sans Light", "SourceSansLight"}, {"Code", "Code"},
+            {"Arial", "Arial"}, {"Arial Bold", "ArialBold"},
+            {"Ubuntu", "Ubuntu"}, {"Nunito", "Nunito"},
+            {"Oswald", "Oswald"}, {"Merriweather", "Merriweather"},
+            {"Garamond", "Garamond"}, {"Bodoni", "Bodoni"},
+            {"Bangers", "Bangers"}, {"Fredoka One", "FredokaOne"},
+            {"Josefin Sans", "JosefinSans"}, {"Kalam", "Kalam"},
+            {"Patrick Hand", "PatrickHand"}, {"Permanent Marker", "PermanentMarker"},
+            {"Special Elite", "SpecialElite"}, {"Denk One", "DenkOne"},
+            {"Titillium Web", "TitilliumWeb"}, {"Sarpanch", "Sarpanch"},
+            {"Arcade", "Arcade"}, {"Cartoon", "Cartoon"},
+            {"Fantasy", "Fantasy"}, {"Sci-Fi", "SciFi"},
+            {"Highway", "Highway"}, {"Creepster", "Creepster"},
+        }
+    local fonts,fontNames = {},{}
+    for _,entry in ipairs(fontEntries) do
+        local ok,font = pcall(function() return Enum.Font[entry[2]] end)
+        if ok and font then
+            fonts[entry[1]]=font
+            table.insert(fontNames,entry[1])
+        end
+    end
+    local currentFont
+    local function applyFont(object)
+        if currentFont and (object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox")) then
+            object.Font = currentFont
+        end
+    end
+    window.Root.DescendantAdded:Connect(function(object)
+        if currentFont then task.defer(applyFont,object) end
+    end)
+    appearance:AddDropdown({Name="Font",Flag="InterfaceFont",Default="Gotham Medium",
+        Values=fontNames,
+        Callback=function(name)
+            currentFont = fonts[name] or fonts["Gotham Medium"]
+            for _,object in ipairs(window.Root:GetDescendants()) do applyFont(object) end
+        end})
+    appearance:AddColorPicker({Name="Accent Color",Flag="AccentColor",Default=backend.Colors.Highlight,
+        Callback=function(color)
+            if color ~= backend.Colors.Highlight then
+                backend:ChangeHighlightColor(color)
+                backend:RefreshCurrentColor()
+            end
+        end})
+    appearance:AddKeybind({Name="Toggle Menu",Flag="MenuKeybind",Default=config.Keybind,
+        Blacklist={"MouseLeft","MouseRight"},Callback=function(key) config.Keybind=key end})
+    local function slider(section,name,flag,low,high,initial,callback)
+        return section:AddSlider({Name=name,Flag=flag,Min=low,Max=high,Default=initial,Type="%",
+            Callback=function(value) callback(value/100) end})
+    end
+    slider(appearance,"Window Transparency","WindowTransparency",0,75,0,function(v)
+        window.Frame.BackgroundTransparency = v
+    end)
+    slider(appearance,"Tab Panel Transparency","TabPanelTransparency",0,100,4,function(v)
+        window.TabPanel.BackgroundTransparency = v
+    end)
+
+    local image,connection,toggle
+    local generation,opacity,scale,speed = 0,0,1,1
+    local function layout()
+        if image then
+            image.ImageTransparency = opacity
+            image.Size = UDim2.fromOffset(math.round(360*scale),math.round(480*scale))
+        end
+    end
+    local function stop()
+        generation += 1
+        if connection then connection:Disconnect() connection=nil end
+        if image then image:Destroy() image=nil end
+    end
+    window.Root.Destroying:Connect(stop)
+    local function play(enabled)
+        stop()
+        if not enabled or not window.Root.Parent then return end
+        local token = generation
+        task.spawn(function()
+            local ok,assets,message = pcall(getAnimeOverlayAssets)
+            if token ~= generation or not window.Root.Parent then return end
+            if not ok or not assets then
+                toggle:SetValue(false)
+                notify("Anime Overlay",tostring(ok and message or assets):sub(1,100))
+                return
+            end
+            image = Instance.new("ImageLabel")
+            image.Name = "AnimeOverlay"
+            image.BackgroundTransparency = 1
+            image.AnchorPoint = Vector2.new(1,1)
+            image.Position = UDim2.new(1,-24,1,-24)
+            image.ScaleType = Enum.ScaleType.Fit
+            image.Image = assets[1]
+            image.Active = false
+            image.ZIndex = 1
+            layout()
+            image.Parent = window.Root
+            pcall(function() game:GetService("ContentProvider"):PreloadAsync(assets) end)
+            if token ~= generation or not window.Root.Parent then return end
+            local index,elapsed = 1,0
+            connection = RunService.RenderStepped:Connect(function(dt)
+                elapsed += dt*speed
+                local steps = math.floor(elapsed/ANIME_OVERLAY_FRAME_DURATION)
+                if steps < 1 then return end
+                elapsed -= steps*ANIME_OVERLAY_FRAME_DURATION
+                index = (index-1+steps)%#assets+1
+                image.Image = assets[index]
+            end)
+        end)
+    end
+    toggle = anime:AddToggle({Name="Anime Overlay",Flag="AnimeOverlay",Default=false,Callback=play})
+    slider(anime,"Transparency","AnimeOverlayTransparency",0,100,0,function(v) opacity=v layout() end)
+    slider(anime,"Size","AnimeOverlaySize",50,150,100,function(v) scale=v layout() end)
+    slider(anime,"Speed","AnimeOverlaySpeed",25,200,100,function(v) speed=v end)
+    if not persistent then storage:AddLabel("Session only") end
+    local selected
+    
+    local function validName(name)
+        return type(name) == "string" and name ~= "" and name ~= "." and name ~= ".." and #name <= 32
+            and name ~= "__autoload.json" and not name:find("[/\\:]") and not name:find("%c")
+    end
+    
+    local function exists(name)
+        return table.find(configs:GetConfigs(), name) ~= nil
+    end
+    
+    local list = storage:AddDropdown({
+        Name = "Config list",
+        Values = configs:GetConfigs(),
+        Callback = function(value) selected = value end,
+    })
+    
+    local autoStatus = storage:AddLabel("Auto load: off")
+    
+    local function autoName()
+        for name, enabled in pairs(configs:GetAutoLoadMap()) do
+            if enabled and exists(name) then return name end
+        end
+    end
+    
+    local function refresh(preferred)
+        local names = configs:GetConfigs()
+        list:SetValues(names)
+        selected = table.find(names, preferred or selected or "") and (preferred or selected) or names[1]
+        if selected then list:SetValue(selected) end
+        local auto = autoName()
+        autoStatus:SetValue(auto and ("Auto load: " .. auto) or "Auto load: off")
+    end
+    
+    local function current()
+        if selected and exists(selected) then return selected end
+        notify("Configuration", "Select a config first")
+    end
+    
+    local function button(section, name, icon, action)
+        section:AddButton({
+            Name = name,
+            Icon = icon,
+            Callback = function()
+                local ok, err = pcall(action)
+                if not ok then notify("Configuration", name .. " failed: " .. tostring(err)) end
+            end,
+        })
+    end
+    
+    button(storage, "Load", "folder-open", function()
+        local name = current()
+        if not name then return end
+        local ok = configs:LoadConfig(name)
+        notify("Configuration", (ok and "Loaded: " or "Load failed: ") .. name)
+    end)
+    
+    button(storage, "Save", "save", function()
+        local name = current()
+        if not name then return end
+        configs:WriteConfig({Name = name})
+        notify("Configuration", "Saved: " .. name)
+    end)
+    
+    button(storage, "Set auto load", "check", function()
+        local name = current()
+        if not name then return end
+        configs:SetSingleAutoLoad(name, true)
+        refresh(name)
+        notify("Configuration", "Auto load enabled")
+    end)
+    
+    button(storage, "Auto load off", "x", function()
+        configs:SetSingleAutoLoad("", false)
+        refresh()
+        notify("Configuration", "Auto load disabled")
+    end)
+    
+    local deleteName, deleteDeadline = nil, 0
+    button(storage, "Delete", "trash-2", function()
+        local name = current()
+        if not name then return end
+        if deleteName ~= name or os.clock() > deleteDeadline then
+            deleteName, deleteDeadline = name, os.clock() + 5
+            notify("Configuration", "Press Delete again to confirm")
+            return
+        end
+        deleteName = nil
+        configs:DeleteConfig(name)
+        selected = nil
+        refresh()
+        notify("Configuration", "Deleted: " .. name)
+    end)
+    
+    storage:AddDivider()
+    
+    local nameField = storage:AddTextbox({Name = "New config", Default = "", Placeholder = "Config name ..."})
+    
+    button(storage, "Create config", "folder", function()
+        local name = tostring(nameField:GetValue()):match("^%s*(.-)%s*$")
+        if not validName(name) then notify("Configuration", "Enter a valid name") return end
+        if exists(name) then notify("Configuration", "Name already exists") return end
+        configs:WriteConfig({Name = name})
+        refresh(name)
+        notify("Configuration", "Created: " .. name)
+    end)
+    
+    local codeField = transfer:AddTextbox({Name = "Import code", Default = "", Placeholder = "Paste config code"})
+    
+    button(transfer, "Copy", "copy", function()
+        local name = current()
+        if not name then return end
+        local clipboard = setclipboard or toclipboard
+        if type(clipboard) ~= "function" then notify("Configuration", "Clipboard unavailable") return end
+        configs:CopyConfig(name, clipboard)
+        notify("Configuration", "Config copied")
+    end)
+    
+    button(transfer, "Import", "download", function()
+        local ok = configs:LoadConfigFromString(tostring(codeField:GetValue()))
+        notify("Configuration", ok and "Imported to current settings" or "Invalid config code")
+    end)
+    
+    refresh()
+    
+    task.spawn(function()
+        local previous = table.concat(configs:GetConfigs(), "\0")
+        while window.Root.Parent do
+            task.wait(5)
+            local ok, names = pcall(configs.GetConfigs, configs)
+            if ok and table.concat(names, "\0") ~= previous then
+                previous = table.concat(names, "\0")
+                refresh()
+            end
+        end
+    end)
+    
+    task.delay(2.5, function()
+        if not window.Root.Parent then return end
+        local name = autoName()
+        if name and configs:LoadConfig(name) then refresh(name) end
+    end)
+end
+
 function NeverZen.new(options)
 	local config = table.clone(options or {})
+	config.Keybind = config.Keybind or Enum.KeyCode.LeftAlt
 	local window = createWindow(config)
 	window.ConfigFolder = config.ConfigFolder or "NeverZen"
 	window.ConfigManager = Compkiller:ConfigManager({Directory=window.ConfigFolder,Config="Configs"})
@@ -9445,12 +10125,12 @@ function NeverZen.new(options)
 		local settings = table.clone(options or {})
 		function tab:AddSubTab(info)
 			assert(not page,"Use AddSection on a subtab once the tab has subtabs")
-			container = container or window:DrawContainerTab(settings)
+			if not container then container = window:DrawContainerTab(settings) window:_OpenFirstPage() end
 			return adaptPage(container:DrawTab(table.clone(info or {})),window)
 		end
 		function tab:AddSection(info)
 			assert(not container,"Call AddSection on the desired subtab")
-			page = page or adaptPage(window:DrawTab(settings),window)
+			if not page then page = adaptPage(window:DrawTab(settings),window) window:_OpenFirstPage() end
 			return page:AddSection(info)
 		end
 		return tab
@@ -9556,5 +10236,9 @@ function NeverZen.new(options)
 		clearParticles()
 	end)
 	window:SetParticles(config.Particles)
+	installSettings(window,config)
 	return window
 end
+
+
+return NeverZen
