@@ -3,6 +3,9 @@ export type Window = {
 	Keybind: string | Enum.KeyCode,
 	Logo: string,
 	Size: UDim2 | Vector2 | {number},
+	Resizable: boolean,
+	MinSize: UDim2 | Vector2 | {number},
+	MaxSize: UDim2 | Vector2 | {number},
 	Scale: UDim2,
 	TextSize: number
 };
@@ -5606,7 +5609,8 @@ local function createWindow(Config : Window)
 		Keybind = "Insert",
 		Logo = Compkiller.Logo;
 		Scale = Compkiller.Scale.Window,
-		TextSize = 15
+		TextSize = 15,
+		Resizable = true
 	});
 
 	local TabHover = Compkiller.__SIGNAL(false);
@@ -8827,6 +8831,106 @@ local function createWindow(Config : Window)
 		MovementFrame.ZIndex = 9
 
 		WindowArgs.CancelDrag = Compkiller:Drag(MovementFrame,MainFrame,0.1)
+
+		-- RESIZE GRIP (правый нижний угол)
+		do
+			local minSize = normalizeSize(Config.MinSize) or UDim2.fromOffset(400, 300)
+			local maxSize = normalizeSize(Config.MaxSize)
+
+			local Grip = Instance.new("TextButton")
+			local Triangle = Instance.new("Frame")
+			local TriangleGradient = Instance.new("UIGradient")
+
+			Grip.Name = Compkiller:_RandomString()
+			Grip.Parent = MainFrame
+			Grip.AnchorPoint = Vector2.new(1, 1)
+			Grip.BackgroundTransparency = 1
+			Grip.BorderSizePixel = 0
+			Grip.AutoButtonColor = false
+			Grip.Text = ""
+			Grip.Active = true
+			Grip.Position = UDim2.new(1, -3, 1, -3)
+			Grip.Size = UDim2.fromOffset(18, 18)
+			Grip.ZIndex = 120
+			Grip.Visible = Config.Resizable ~= false
+
+			Triangle.Name = Compkiller:_RandomString()
+			Triangle.Parent = Grip
+			Triangle.AnchorPoint = Vector2.new(1, 1)
+			Triangle.BackgroundColor3 = Compkiller.Colors.Highlight
+			Triangle.BorderSizePixel = 0
+			Triangle.Active = false
+			Triangle.Position = UDim2.new(1, -2, 1, -2)
+			Triangle.Size = UDim2.fromOffset(12, 12)
+			Triangle.ZIndex = 121
+
+			TriangleGradient.Rotation = 45
+			TriangleGradient.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.499, 1),
+				NumberSequenceKeypoint.new(0.5, 0.45),
+				NumberSequenceKeypoint.new(1, 0.45),
+			})
+			TriangleGradient.Parent = Triangle
+
+			table.insert(Compkiller.Elements.Highlight,{
+				Element = Triangle,
+				Property = "BackgroundColor3"
+			});
+
+			Compkiller:_AddDragBlacklist(Grip)
+
+			local startAbs, startPos, origin
+			local hovered, resizing = false, false
+
+			local function paint()
+				Compkiller:_Animation(Triangle, TweenInfo.new(0.15), {
+					BackgroundTransparency = (hovered or resizing) and 0 or 0.25
+				})
+			end
+			Triangle.BackgroundTransparency = 0.25
+
+			Grip.MouseEnter:Connect(function() hovered = true paint() end)
+			Grip.MouseLeave:Connect(function() hovered = false paint() end)
+
+			trackPointer(Grip, function(input)
+				if group then origin = nil return end
+				startAbs, startPos, origin = MainFrame.AbsoluteSize, MainFrame.Position, input.Position
+				resizing = true
+				if WindowArgs.CancelDrag then WindowArgs.CancelDrag() end
+				Compkiller.IaDrag = true
+				paint()
+			end, function(input)
+				if not origin or group then return end
+				local scale = uiScale.Scale
+				local viewport = CurrentCamera and CurrentCamera.ViewportSize or Vector2.new(1920, 1080)
+
+				local wantX = startAbs.X + (input.Position.X - origin.X)
+				local wantY = startAbs.Y + (input.Position.Y - origin.Y)
+
+				local minX, minY = minSize.X.Offset * scale, minSize.Y.Offset * scale
+				local maxX = maxSize and maxSize.X.Offset * scale or (viewport.X - 20)
+				local maxY = maxSize and maxSize.Y.Offset * scale or (viewport.Y - 20)
+
+				local newX = math.clamp(wantX, minX, math.max(minX, maxX))
+				local newY = math.clamp(wantY, minY, math.max(minY, maxY))
+
+				MainFrame.Size = UDim2.fromOffset(math.round(newX / scale), math.round(newY / scale))
+
+				-- окно центрировано (AnchorPoint 0.5): сдвигаем центр, чтобы левый верхний угол остался на месте
+				MainFrame.Position = startPos + UDim2.fromOffset((newX - startAbs.X) / 2, (newY - startAbs.Y) / 2)
+			end, function()
+				origin = nil
+				resizing = false
+				Compkiller.IaDrag = false
+				Config.Scale = MainFrame.Size
+				paint()
+			end)
+
+			function WindowArgs:SetResizable(Value)
+				Grip.Visible = Value and true or false
+			end
+		end
 
 		table.insert(Compkiller.Elements.Highlight,{
 			Element = SelectionFrame,
