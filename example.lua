@@ -1,4 +1,4 @@
-local NeverZen = loadstring(game:HttpGet("https://pastefy.app/x1gfpHFj/raw"))()
+local NeverZen = loadstring(game:HttpGet("https://raw.githubusercontent.com/qwezil/compkiller-recoded/refs/heads/main/source.lua"))()
 local window = NeverZen.new({
     Name = "NeverZen",
     Keybind = Enum.KeyCode.LeftAlt,
