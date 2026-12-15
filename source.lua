@@ -2,6 +2,7 @@ export type Window = {
 	Name: string,
 	Keybind: string | Enum.KeyCode,
 	Logo: string,
+	Size: UDim2 | Vector2 | {number},
 	Scale: UDim2,
 	TextSize: number
 };
@@ -5575,6 +5576,23 @@ end;
 local function createWindow(Config : Window)
 
 	Config = Config or {}
+
+	-- Size = UDim2.fromOffset(w,h) | Vector2.new(w,h) | {w,h}  (Scale kept as alias)
+	local function normalizeSize(value)
+		local t = typeof(value)
+		local size
+		if t == "UDim2" then size = value
+		elseif t == "Vector2" then size = UDim2.fromOffset(value.X, value.Y)
+		elseif t == "table" and tonumber(value[1] or value.X or value.Width) and tonumber(value[2] or value.Y or value.Height) then
+			size = UDim2.fromOffset(tonumber(value[1] or value.X or value.Width), tonumber(value[2] or value.Y or value.Height))
+		end
+		return size
+	end
+
+	local requestedSize = normalizeSize(Config.Size) or normalizeSize(Config.Scale)
+	Config.Size = nil
+	Config.Scale = requestedSize
+
 	if not Config.Scale then
 		if Compkiller:_IsMobile() then
 			Config.Scale = Compkiller.Scale.Mobile;
@@ -5872,6 +5890,26 @@ local function createWindow(Config : Window)
 	local group, home
 	local running = {}
 	local windowGeneration = 0
+
+	function WindowArgs:SetSize(NewSize, Animate)
+		NewSize = normalizeSize(NewSize)
+		if not NewSize then return self end
+		Config.Scale = NewSize
+		if group then
+			home.Size = NewSize
+			return self
+		end
+		if Animate == false then
+			MainFrame.Size = NewSize
+		else
+			Compkiller:_Animation(MainFrame, TweenInfo.new(0.35, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = NewSize})
+		end
+		return self
+	end
+
+	function WindowArgs:GetSize()
+		return Config.Scale
+	end
 
 	function WindowArgs:ResetPosition()
 		if self.CancelDrag then self.CancelDrag() end
@@ -7929,6 +7967,18 @@ local function createWindow(Config : Window)
 		Right.TopImage = ""
 
 		Right.CanvasSize = UDim2.new(0, 0, 0, 0)
+		Right.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		Right.ScrollingDirection = Enum.ScrollingDirection.Y
+		Right.ScrollingEnabled = true
+		Right.ElasticBehavior = Enum.ElasticBehavior.Never
+		do
+			local pad = Instance.new("UIPadding")
+			pad.PaddingTop = UDim.new(0, 1)
+			pad.PaddingBottom = UDim.new(0, 6)
+			pad.PaddingLeft = UDim.new(0, 1)
+			pad.PaddingRight = UDim.new(0, 1)
+			pad.Parent = Right
+		end
 
 		Upvalue.Left = Left;
 		Upvalue.Right = Right;
@@ -7936,16 +7986,39 @@ local function createWindow(Config : Window)
 		Upvalue.RightLayout = UIListLayout_2;
 
 		UIListLayout_2:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
-			local count = 0
-			for _,c in next, Right:GetChildren() do
-				if c:IsA('Frame') and c:FindFirstChildWhichIsA('UIListLayout') then count += 1 end
-			end
-			Right.ScrollingEnabled = (count == 1)
-			if Right.ScrollingEnabled then
-				Right.CanvasSize = UDim2.fromOffset(0, (UIListLayout_2.AbsoluteContentSize.Y/uiScale.Scale))
-			else
-				Right.CanvasSize = UDim2.fromOffset(0, 0)
-			end
+			local content = UIListLayout_2.AbsoluteContentSize.Y / uiScale.Scale
+			local visibleHeight = Right.AbsoluteSize.Y / uiScale.Scale
+			Right.ScrollingEnabled = true
+		end)
+
+		Left.ScrollBarThickness = 0
+		Left.BottomImage = ""
+		Left.TopImage = ""
+		Left.ZIndex = 8
+		Left.CanvasSize = UDim2.new(0, 0, 0, 0)
+		Left.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		Left.ScrollingDirection = Enum.ScrollingDirection.Y
+		Left.ScrollingEnabled = true
+		Left.ElasticBehavior = Enum.ElasticBehavior.Never
+		do
+			local pad = Instance.new("UIPadding")
+			pad.PaddingTop = UDim.new(0, 1)
+			pad.PaddingBottom = UDim.new(0, 6)
+			pad.PaddingLeft = UDim.new(0, 1)
+			pad.PaddingRight = UDim.new(0, 1)
+			pad.Parent = Left
+		end
+
+		local function RecalcLeftInternal()
+			local content = UIListLayout.AbsoluteContentSize.Y / uiScale.Scale
+			local visibleHeight = Left.AbsoluteSize.Y / uiScale.Scale
+			Left.ScrollingEnabled = true
+		end
+		UIListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(RecalcLeftInternal)
+		Left:GetPropertyChangedSignal('AbsoluteSize'):Connect(RecalcLeftInternal)
+		Right:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
+			local content = UIListLayout_2.AbsoluteContentSize.Y / uiScale.Scale
+			Right.ScrollingEnabled = true
 		end)
 
 		local function refreshLeftLayout()
@@ -8104,20 +8177,23 @@ local function createWindow(Config : Window)
 		Left.TopImage = ""
 
 		Left.CanvasSize = UDim2.new(0, 0, 0, 0)
+		Left.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		Left.ScrollingDirection = Enum.ScrollingDirection.Y
+		Left.ScrollingEnabled = true
+		Left.ElasticBehavior = Enum.ElasticBehavior.Never
+		do
+			local pad = Instance.new("UIPadding")
+			pad.PaddingTop = UDim.new(0, 1)
+			pad.PaddingBottom = UDim.new(0, 6)
+			pad.PaddingLeft = UDim.new(0, 1)
+			pad.PaddingRight = UDim.new(0, 1)
+			pad.Parent = Left
+		end
 
 		local function RecalcLeft()
-			local count = 0
-			for _,c in next, Left:GetChildren() do
-				if c:IsA('Frame') and c:FindFirstChildWhichIsA('UIListLayout') then
-					count += 1
-				end
-			end
-			Left.ScrollingEnabled = (count == 1)
-			if Left.ScrollingEnabled then
-				Left.CanvasSize = UDim2.fromOffset(0, (UIListLayout.AbsoluteContentSize.Y/uiScale.Scale))
-			else
-				Left.CanvasSize = UDim2.fromOffset(0, 0)
-			end
+			local content = UIListLayout.AbsoluteContentSize.Y / uiScale.Scale
+			local visibleHeight = Left.AbsoluteSize.Y / uiScale.Scale
+			Left.ScrollingEnabled = true
 		end
 
 		UIListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(RecalcLeft);
@@ -8127,6 +8203,17 @@ local function createWindow(Config : Window)
 
 		Left.ChildAdded:Connect(RecalcLeft)
 		Left.ChildRemoved:Connect(RecalcLeft)
+
+		local function RecalcRight()
+			local content = UIListLayout_2.AbsoluteContentSize.Y / uiScale.Scale
+			local visibleHeight = Right.AbsoluteSize.Y / uiScale.Scale
+			Right.ScrollingEnabled = true
+		end
+		task.defer(function()
+			UIListLayout_2:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(RecalcRight)
+			Right:GetPropertyChangedSignal('AbsoluteSize'):Connect(RecalcRight)
+			RecalcRight()
+		end)
 
 		UIListLayout.Parent = Left
 		UIListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
@@ -8150,6 +8237,23 @@ local function createWindow(Config : Window)
 		Right.TopImage = ""
 
 		Right.CanvasSize = UDim2.new(0, 0, 0, 0)
+		Right.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		Right.ScrollingDirection = Enum.ScrollingDirection.Y
+		Right.ScrollingEnabled = true
+		Right.ElasticBehavior = Enum.ElasticBehavior.Never
+		do
+			local pad = Instance.new("UIPadding")
+			pad.PaddingTop = UDim.new(0, 1)
+			pad.PaddingBottom = UDim.new(0, 6)
+			pad.PaddingLeft = UDim.new(0, 1)
+			pad.PaddingRight = UDim.new(0, 1)
+			pad.Parent = Right
+		end
+
+		UIListLayout_2.Parent = Right
+		UIListLayout_2.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		UIListLayout_2.SortOrder = Enum.SortOrder.LayoutOrder
+		UIListLayout_2.Padding = UDim.new(0, BASE_PADDING)
 
 		Upvalue.Left = Left;
 		Upvalue.Right = Right;
@@ -8402,7 +8506,8 @@ local function createWindow(Config : Window)
 				Compkiller:_AddDragBlacklist(Section);
 			end;
 
-			Section.LayoutOrder = #Parent:GetChildren() + 3;
+			TabArgs._NextOrder = (TabArgs._NextOrder or 0) + 1;
+			Section.LayoutOrder = TabArgs._NextOrder;
 			Section.BorderColor3 = Color3.fromRGB(0, 0, 0)
 			Section.BorderSizePixel = 0
 			Section.Size = UDim2.new(1, 0, 0, 0)
@@ -8485,7 +8590,14 @@ local function createWindow(Config : Window)
 				Section:SetAttribute('HEIGHTSCALE', targetHeight)
 
 				Section:SetAttribute('Height', nil)
-				Section.Size = UDim2.new(1, 0, 0, targetHeight)
+				if IsOpen then
+					-- engine-driven height: sections can never overlap, even if a deferred refresh lags
+					Section.AutomaticSize = Enum.AutomaticSize.Y
+					Section.Size = UDim2.new(1, 0, 0, 35)
+				else
+					Section.AutomaticSize = Enum.AutomaticSize.None
+					Section.Size = UDim2.new(1, 0, 0, 35)
+				end
 				if IsOpen then
 					TabArgs.SectionClose[Parent][Section] = nil
 				else
