@@ -268,7 +268,7 @@ local Compkiller = {
 	Logo = "rbxassetid://113673727213113",
 	Windows = {},
 	Scale = {
-		Window = UDim2.new(0, 456,0, 499),
+		Window = UDim2.new(0, 520, 0, 499),
 		Mobile = UDim2.new(0, 450,0, 375),
 		TabOpen = 185,
 		TabClose = 85,
@@ -364,6 +364,10 @@ function Compkiller:BindToggleKey(flag, keyName)
 end
 
 function Compkiller:Unload()
+	if self._blockedConnection then
+		self._blockedConnection:Disconnect()
+		self._blockedConnection = nil
+	end
 	if self._ToggleKeyInputConn then
 		pcall(function() self._ToggleKeyInputConn:Disconnect() end)
 		self._ToggleKeyInputConn = nil
@@ -1559,7 +1563,7 @@ function Compkiller:_Blur(element : Frame , WindowRemote) : RBXScriptSignal
 end;
 
 local blocked = setmetatable({}, {__mode="k"})
-UserInputService.InputEnded:Connect(function(input) blocked[input] = nil end)
+Compkiller._blockedConnection = UserInputService.InputEnded:Connect(function(input) blocked[input] = nil end)
 function Compkiller:_AddDragBlacklist(frame)
 	frame.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -1678,12 +1682,17 @@ function Compkiller:Drag(InputFrame: Frame, MoveFrame: Frame, Speed: number)
 	local function settle()
 		if render then render:Disconnect() render = nil end
 	end
-	MoveFrame.Destroying:Connect(settle)
+	local function cancelDrag()
+		settle()
+		origin, start, target = nil, nil, nil
+		self.IaDrag, self.IS_DRAG_MOVE = false, false
+	end
+	MoveFrame.Destroying:Connect(cancelDrag)
 	trackPointer(InputFrame, function(input)
 		settle()
 		origin, start = input.Position, MoveFrame.Position
 	end, function(input, press)
-		if blocked[press] then return end
+		if not origin or blocked[press] then return end
 		if not self.IaDrag then self.LastDrag = tick() end
 		self.IaDrag, self.IS_DRAG_MOVE = true, true
 		local d = input.Position - origin
@@ -1703,6 +1712,7 @@ function Compkiller:Drag(InputFrame: Frame, MoveFrame: Frame, Speed: number)
 	end, function()
 		self.IaDrag, self.IS_DRAG_MOVE = false, false
 	end)
+	return cancelDrag
 end
 
 function Compkiller:_IsMobile()
@@ -3308,7 +3318,7 @@ function Compkiller:_LoadOption(Value , TabSignal)
 			ToggleUI(true);
 		end);
 
-		UserInputService.InputBegan:Connect(function(Input)
+		local outsideClick = UserInputService.InputBegan:Connect(function(Input)
 			if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
 				if Toggl and not Compkiller:_IsMouseOverFrame(ExtractElement) and not Compkiller:_IsMouseOverFrame(Element) then
 					ToggleUI(false);
@@ -3316,6 +3326,7 @@ function Compkiller:_LoadOption(Value , TabSignal)
 			end
 		end)
 
+		Element.Destroying:Connect(function() outsideClick:Disconnect() end)
 		return Compkiller:_LoadElement(Elements , true , Signal)
 	end;
 
@@ -4560,13 +4571,17 @@ function Compkiller:_LoadElement(Parent: Frame , EnabledLine: boolean , Signal)
 			SliderInput.Size = UDim2.fromScale(fraction(),1)
 			Config.Callback(value)
 		end
+		local pressX,pressWidth
 		local function update(input)
-			local width = SliderBar.AbsoluteSize.X
+			local width = pressWidth or SliderBar.AbsoluteSize.X
 			if width <= 0 then return end
-			local t = math.clamp((input.Position.X - SliderBar.AbsolutePosition.X)/width,0,1)
+			local t = math.clamp((input.Position.X - (pressX or SliderBar.AbsolutePosition.X))/width,0,1)
 			setSlider(Config.Min + t * (Config.Max - Config.Min),false)
 		end
-		trackPointer(SliderBar,update,update)
+		trackPointer(SliderBar,function(input)
+			pressX,pressWidth = SliderBar.AbsolutePosition.X,SliderBar.AbsoluteSize.X
+			update(input)
+		end,update)
 		local Args = {Flag = Config.Flag}
 		function Args:SetValue(value)
 			setSlider(value,true)
@@ -5617,7 +5632,7 @@ local function createWindow(Config : Window)
 	local TabMainFrame = Instance.new("Frame")
 
 	UIListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
-		TabButtonScrollingFrame.CanvasSize = UDim2.fromOffset(0,UIListLayout.AbsoluteContentSize.Y)
+		TabButtonScrollingFrame.CanvasSize = UDim2.fromOffset(0,UIListLayout.AbsoluteContentSize.Y/WindowArgs.UIScale.Scale)
 	end);
 
 	CompKiller:SetAttribute(INSTANCE_ATTRIBUTE, true);
@@ -5632,6 +5647,9 @@ local function createWindow(Config : Window)
 	WindowArgs.Root = CompKiller;
 	WindowArgs.Frame = MainFrame;
 	WindowArgs.TabPanel = TabFrame
+	local uiScale = Instance.new("UIScale")
+	uiScale.Parent = MainFrame
+	WindowArgs.UIScale = uiScale
 
 	table.insert(Compkiller.Windows , CompKiller);
 
@@ -5855,8 +5873,20 @@ local function createWindow(Config : Window)
 	local running = {}
 	local windowGeneration = 0
 
+	function WindowArgs:ResetPosition()
+		if self.CancelDrag then self.CancelDrag() end
+		local center = UDim2.fromScale(0.5,0.5)
+		if group then
+			home.Position = center
+			group.Position = center
+		else
+			MainFrame.Position = center
+		end
+	end
+
 	local function wrap()
 		if group then return end
+		if WindowArgs.CancelDrag then WindowArgs.CancelDrag() end
 		local size, anchor = MainFrame.AbsoluteSize, MainFrame.AnchorPoint
 
 		MARGIN = math.ceil(math.max(0, MainFrame.AbsolutePosition.X - TabFrame.AbsolutePosition.X)) + 140
@@ -5872,7 +5902,7 @@ local function createWindow(Config : Window)
 		group.ZIndex = MainFrame.ZIndex
 		group.Parent = home.Parent
 
-		MainFrame.Size = UDim2.fromOffset(size.X, size.Y)
+		MainFrame.Size = UDim2.fromOffset(size.X/uiScale.Scale, size.Y/uiScale.Scale)
 		MainFrame.Position = UDim2.fromOffset(MARGIN + size.X * anchor.X, MARGIN + size.Y * anchor.Y)
 		MainFrame.Parent = group
 
@@ -5924,7 +5954,7 @@ local function createWindow(Config : Window)
 		table.insert(running, fade)
 
 		task.delay(fadeTween.Time, function()
-			if generation ~= windowGeneration then return end
+			if generation ~= windowGeneration or not CompKiller.Parent then return end
 			if not v then MainFrame.Visible = false end
 			unwrap()
 		end)
@@ -6046,88 +6076,10 @@ local function createWindow(Config : Window)
 	end;
 
 	local navTween = TweenInfo.new(0.2,Enum.EasingStyle.Quint,Enum.EasingDirection.Out)
+	local markerFade = TweenInfo.new(0.1)
 	local pageTween = TweenInfo.new(0.46,Enum.EasingStyle.Quint,Enum.EasingDirection.Out)
-	local rowTween = TweenInfo.new(0.48,Enum.EasingStyle.Quart,Enum.EasingDirection.Out)
 	local mainDirection, subDirection = 1, 1
-	local revealGeneration = 0
-	local reveals = {}
-
-	local function cancelReveal()
-		revealGeneration += 1
-		for overlay, record in pairs(reveals) do
-			reveals[overlay] = nil
-			for _, tween in ipairs(record.tweens) do tween:Cancel() end
-			for _, move in ipairs(record.moves) do
-				if move.object.Parent then move.object.Position = move.home end
-			end
-			overlay:Destroy()
-		end
-	end
-
-	local function shownInside(object, page)
-		while object and object ~= page do
-			if object:IsA("GuiObject") and not object.Visible then return false end
-			object = object.Parent
-		end
-		return object == page
-	end
-
-	local function revealRows(page)
-		cancelReveal()
-		local generation = revealGeneration
-		local sections = {}
-		for _, item in ipairs(page:GetDescendants()) do
-			if item:GetAttribute("CKSection") and shownInside(item, page) then table.insert(sections, item) end
-		end
-		table.sort(sections, function(a, b)
-			if math.abs(a.AbsolutePosition.Y - b.AbsolutePosition.Y) > 4 then return a.AbsolutePosition.Y < b.AbsolutePosition.Y end
-			return a.AbsolutePosition.X < b.AbsolutePosition.X
-		end)
-		for sectionIndex, section in ipairs(sections) do
-			local rows = {}
-			for _, row in ipairs(section:GetChildren()) do
-				if row:IsA("Frame") and row.Visible and row.AbsoluteSize.Y > 1 and not row:FindFirstChildWhichIsA("UIListLayout") then
-					table.insert(rows, row)
-				end
-			end
-			table.sort(rows, function(a, b) return a.AbsolutePosition.Y < b.AbsolutePosition.Y end)
-			for rowIndex, row in ipairs(rows) do
-				local highest = row.ZIndex
-				for _, child in ipairs(row:GetDescendants()) do
-					if child:IsA("GuiObject") then highest = math.max(highest, child.ZIndex) end
-				end
-				local moves = {}
-				for _, child in ipairs(row:GetChildren()) do
-					if child:IsA("GuiObject") and child.Visible then
-						table.insert(moves, {object = child, home = child.Position})
-						child.Position = child.Position + UDim2.fromOffset(18, 0)
-					end
-				end
-				local overlay = Instance.new("Frame")
-				overlay.Size = UDim2.fromScale(1, 1)
-				overlay.BackgroundColor3 = section.BackgroundColor3
-				overlay.BorderSizePixel = 0
-				overlay.ZIndex = highest + 1
-				overlay.Parent = row
-				local record = {moves = moves, tweens = {}}
-				reveals[overlay] = record
-				task.delay(math.min(0.95, (sectionIndex - 1) * 0.10 + (rowIndex - 1) * 0.07), function()
-					if generation ~= revealGeneration then return end
-					for _, move in ipairs(moves) do
-						table.insert(record.tweens, Compkiller:_Animation(move.object, rowTween, {Position = move.home}))
-					end
-					local fade = Compkiller:_Animation(overlay, rowTween, {BackgroundTransparency = 1})
-					table.insert(record.tweens, fade)
-					fade.Completed:Connect(function(state)
-						if state == Enum.PlaybackState.Completed and reveals[overlay] then
-							reveals[overlay] = nil
-							overlay:Destroy()
-						end
-					end)
-				end)
-			end
-		end
-	end
+	local openingMain = false
 
 	local function bindPage(signal, page, update, kind)
 		local home = page.Position
@@ -6136,21 +6088,19 @@ local function createWindow(Config : Window)
 			if motion then motion:Cancel() motion = nil end
 			if not open then page.Visible = false end
 			page.Position = home
-			local slide = open and not initial
-			if slide then
-				cancelReveal()
-				local x, y = 0, 0
-				if kind == "main" then y = -36 * mainDirection else x = 38 * subDirection end
-				page.Position = home + UDim2.fromOffset(x, y)
+			if open and not initial and not openingMain then
+				local offset = kind == "main" and UDim2.fromOffset(0, -36 * mainDirection)
+					or UDim2.fromOffset(38 * subDirection, 0)
+				page.Position = home + offset
 				motion = Compkiller:_Animation(page,pageTween,{Position=home})
 			end
-			if update then update(open) end
-			page.Visible = open
-			if slide then
-				task.defer(function()
-					if page.Parent and page.Visible then revealRows(page) end
-				end)
+			if update then
+				local previous = openingMain
+				openingMain = previous or (open and kind == "main")
+				update(open)
+				openingMain = previous
 			end
+			page.Visible = open
 		end
 		signal.Route = route
 		route(signal:GetValue(),true)
@@ -6159,7 +6109,6 @@ local function createWindow(Config : Window)
 	local function selectTab(button, signal)
 		if not WindowArgs.IsOpen or signal:GetValue() then return end
 		Compkiller:_CloseOverlays(CompKiller)
-		cancelReveal()
 		for _,entry in ipairs(WindowArgs.Tabs) do
 			if entry.Remote:GetValue() and entry.Root ~= button then
 				local older = entry.Root.LayoutOrder > button.LayoutOrder
@@ -6304,7 +6253,7 @@ local function createWindow(Config : Window)
 		Top.BorderColor3 = Color3.fromRGB(0, 0, 0)
 		Top.BorderSizePixel = 0
 		Top.Size = UDim2.new(1, 0, 0, 25)
-		Top.ZIndex = 7
+		Top.ZIndex = 10
 
 		UIListLayout.Parent = Top
 		UIListLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -6434,6 +6383,57 @@ local function createWindow(Config : Window)
 
 		Compkiller:_Input(TabButton,function() selectTab(TabButton,TabOpenSignal) end)
 
+		local pill = Instance.new("Frame")
+		pill.BackgroundColor3 = Compkiller.Colors.BlockColor
+		pill.BorderSizePixel = 0
+		pill.ClipsDescendants = true
+		pill.Visible = false
+		pill.ZIndex = 8
+		pill.Parent = ContainerTab
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 3)
+		corner.Parent = pill
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Compkiller.Colors.StrokeColor
+		stroke.Parent = pill
+		local accent = Instance.new("Frame")
+		accent.AnchorPoint = Vector2.new(0.5, 1)
+		accent.Position = UDim2.new(0.5, 0, 1, 0)
+		accent.Size = UDim2.fromOffset(14, 3)
+		accent.BackgroundColor3 = Compkiller.Colors.Highlight
+		accent.BorderSizePixel = 0
+		accent.ZIndex = 9
+		accent.Parent = pill
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(1, 0)
+		round.Parent = accent
+		table.insert(Compkiller.Elements.BlockColor, {Element=pill, Property="BackgroundColor3"})
+		table.insert(Compkiller.Elements.StrokeColor, {Element=stroke, Property="Color"})
+		table.insert(Compkiller.Elements.Highlight, {Element=accent, Property="BackgroundColor3"})
+
+		accent.BackgroundTransparency = 1
+		TabOpenSignal:Connect(function(visible)
+			Compkiller:_Animation(accent,markerFade,{BackgroundTransparency = visible and 0 or 1})
+		end)
+
+		local slide
+		local function movePill(target, animate)
+			local x = 0
+			for _,entry in ipairs(TabArgs.Tabs) do
+				if entry.Root == target then break end
+				x += entry.Root.Size.X.Offset + UIListLayout.Padding.Offset
+			end
+			local position = UDim2.fromOffset(x, math.round((Top.Size.Y.Offset-target.Size.Y.Offset)/2))
+			if slide then slide:Cancel() slide = nil end
+			if animate and pill.Visible then
+				slide = Compkiller:_Animation(pill, navTween, {Position=position, Size=target.Size})
+			else
+				pill.Position = position
+				pill.Size = target.Size
+				pill.Visible = true
+			end
+		end
+
 		function TabArgs:DrawTab(TabConfig : TabConfig)
 			TabConfig = Compkiller.__CONFIG(TabConfig,{
 				Name = "Tab",
@@ -6441,59 +6441,15 @@ local function createWindow(Config : Window)
 				EnableScrolling = false,
 			});
 
-			local InternalSignal = Compkiller.__SIGNAL(false);
+			local InternalSignal = Compkiller.__SIGNAL(false)
 			local Frame = Instance.new("Frame")
-			local UICorner = Instance.new("UICorner")
-			local UIStroke = Instance.new("UIStroke")
-			local Highlight = Instance.new("Frame")
-			local UICorner_2 = Instance.new("UICorner")
 			local TextLabel = Instance.new("TextLabel")
-
-			Frame.Parent = Top
-			Frame.BackgroundColor3 = Compkiller.Colors.BlockColor
-
-			table.insert(Compkiller.Elements.BlockColor , {
-				Element = Frame,
-				Property = "BackgroundColor3"
-			});
-
-			Frame.BackgroundTransparency = 1.000
-			Frame.BorderColor3 = Color3.fromRGB(0, 0, 0)
+			Frame.BackgroundTransparency = 1
 			Frame.BorderSizePixel = 0
 			Frame.ClipsDescendants = true
-			Frame.Size = UDim2.new(0, 75, 0, 26)
+			Frame.LayoutOrder = #TabArgs.Tabs + 1
 			Frame.ZIndex = 10
-
-			UICorner.CornerRadius = UDim.new(0, 3)
-			UICorner.Parent = Frame
-
-			UIStroke.Transparency = 1.000
-			UIStroke.Color = Compkiller.Colors.StrokeColor
-			UIStroke.Parent = Frame
-
-			table.insert(Compkiller.Elements.StrokeColor,{
-				Element = UIStroke,
-				Property = "Color"
-			});
-
-			Highlight.Name = Compkiller:_RandomString()
-			Highlight.Parent = Frame
-			Highlight.AnchorPoint = Vector2.new(1, 0.5)
-			Highlight.BackgroundColor3 = Compkiller.Colors.Highlight
-			Highlight.BackgroundTransparency = 1.000
-			Highlight.BorderColor3 = Color3.fromRGB(0, 0, 0)
-			Highlight.BorderSizePixel = 0
-			Highlight.Position = UDim2.new(0, 3, 0.5, 0)
-			Highlight.Size = UDim2.new(0, 5, 0, 10)
-			Highlight.ZIndex = 11
-
-			table.insert(Compkiller.Elements.Highlight,{
-				Element = Highlight,
-				Property = "BackgroundColor3"
-			});
-
-			UICorner_2.CornerRadius = UDim.new(1, 0)
-			UICorner_2.Parent = Highlight
+			Frame.Parent = Top
 
 			TextLabel.Parent = Frame
 			TextLabel.AnchorPoint = Vector2.new(0, 0.5)
@@ -6536,46 +6492,9 @@ local function createWindow(Config : Window)
 
 			UpdateScale()
 
-			local ToggleUI = function(bool)
-
-				if bool then
-
-					Compkiller:_Animation(Highlight,navTween,{
-						BackgroundTransparency = 0,
-						Size = UDim2.new(0, 5, 0, 10)
-					})
-
-					Compkiller:_Animation(Frame,navTween,{
-						BackgroundTransparency = 0
-					})
-
-					Compkiller:_Animation(UIStroke,navTween,{
-						Transparency = 0
-					})
-
-					Compkiller:_Animation(TextLabel,navTween,{
-						TextTransparency = 0
-					})
-				else
-
-					Compkiller:_Animation(Highlight,navTween,{
-						BackgroundTransparency = 1,
-						Size = UDim2.new(0, 5, 0, 2)
-					})
-
-					Compkiller:_Animation(Frame,navTween,{
-						BackgroundTransparency = 1
-					})
-
-					Compkiller:_Animation(UIStroke,navTween,{
-						Transparency = 1
-					})
-
-					Compkiller:_Animation(TextLabel,navTween,{
-						TextTransparency = 0.5
-					})
-				end;
-			end;
+			local function ToggleUI(active)
+				Compkiller:_Animation(TextLabel,navTween,{TextTransparency = active and 0 or 0.5})
+			end
 
 			local Id = {
 				Root = Frame,
@@ -6586,6 +6505,7 @@ local function createWindow(Config : Window)
 
 			if not TabArgs.Tabs[1] then
 				TabArgs.__Current = Id;
+				movePill(Frame, false)
 
 				InternalSignal:Fire(TabOpenSignal:GetValue())
 			end;
@@ -6596,16 +6516,16 @@ local function createWindow(Config : Window)
 				if not TabOpenSignal:GetValue() or TabArgs.__Current == Id then return end
 				Compkiller:_CloseOverlays(CompKiller)
 				local previous = TabArgs.__Current
-				cancelReveal()
 				subDirection = (table.find(TabArgs.Tabs, previous) or 0) < (table.find(TabArgs.Tabs, Id) or 0) and 1 or -1
 				if previous then previous.Remote:Fire(false) end
 				TabArgs.__Current = Id
+				movePill(Frame, true)
 				InternalSignal:Fire(true)
 			end)
 
 			return WindowArgs:DrawTab(TabConfig , {
 				ID = Id,
-				Highlight = Highlight,
+				Highlight = accent,
 				Signal = InternalSignal,
 				Parent = MainFrame
 			});
@@ -6619,7 +6539,7 @@ local function createWindow(Config : Window)
 		local upd = function()
 			Scrolling.ScrollingEnabled = true
 			UilistLayout.VerticalFlex = Enum.UIFlexAlignment.None;
-			Scrolling.CanvasSize = UDim2.fromOffset(0,UilistLayout.AbsoluteContentSize.Y + 5)
+			Scrolling.CanvasSize = UDim2.fromOffset(0,UilistLayout.AbsoluteContentSize.Y/uiScale.Scale + 5)
 		end;
 
 		upd()
@@ -8022,7 +7942,7 @@ local function createWindow(Config : Window)
 			end
 			Right.ScrollingEnabled = (count == 1)
 			if Right.ScrollingEnabled then
-				Right.CanvasSize = UDim2.fromOffset(0, UIListLayout_2.AbsoluteContentSize.Y)
+				Right.CanvasSize = UDim2.fromOffset(0, (UIListLayout_2.AbsoluteContentSize.Y/uiScale.Scale))
 			else
 				Right.CanvasSize = UDim2.fromOffset(0, 0)
 			end
@@ -8194,7 +8114,7 @@ local function createWindow(Config : Window)
 			end
 			Left.ScrollingEnabled = (count == 1)
 			if Left.ScrollingEnabled then
-				Left.CanvasSize = UDim2.fromOffset(0, UIListLayout.AbsoluteContentSize.Y)
+				Left.CanvasSize = UDim2.fromOffset(0, (UIListLayout.AbsoluteContentSize.Y/uiScale.Scale))
 			else
 				Left.CanvasSize = UDim2.fromOffset(0, 0)
 			end
@@ -8383,7 +8303,7 @@ local function createWindow(Config : Window)
 			for i,v in next ,Childrens do task.wait();
 				if v:IsA('Frame') then
 					if v.LayoutOrder > last then
-						scale += v.AbsoluteSize.Y + Offset;
+						scale += (v.AbsoluteSize.Y/uiScale.Scale) + Offset;
 
 						last = v.LayoutOrder;
 						frame = v;
@@ -8399,11 +8319,11 @@ local function createWindow(Config : Window)
 				if originalScale then
 					task.wait();
 
-					local Maximum = Frame.AbsoluteSize.Y;
+					local Maximum = Frame.AbsoluteSize.Y/uiScale.Scale;
 
-					local remainingHeight = Maximum - ((scale) - (frame.AbsoluteSize.Y));
+					local remainingHeight = Maximum - ((scale) - (frame.AbsoluteSize.Y/uiScale.Scale));
 
-					if originalScale >= Frame.AbsoluteSize.Y then
+					if originalScale >= Frame.AbsoluteSize.Y/uiScale.Scale then
 						Frame:SetAttribute('LayoutStacks',originalScale + 5);
 					else
 						Frame:SetAttribute('LayoutStacks',((remainingHeight) + 5));
@@ -8465,7 +8385,6 @@ local function createWindow(Config : Window)
 			local SectionClose = Instance.new("ImageLabel")
 
 			Section.Name = Compkiller:_RandomString()
-			Section:SetAttribute("CKSection", true)
 			Section.Parent = Parent;
 
 			if TabConfig.Type == "Single" then
@@ -8565,7 +8484,7 @@ local function createWindow(Config : Window)
 					Header.Visible = true;
 				end;
 
-				Section:SetAttribute('OrigninalScale',UIListLayout.AbsoluteContentSize.Y);
+				Section:SetAttribute('OrigninalScale',(UIListLayout.AbsoluteContentSize.Y/uiScale.Scale));
 
 				if IsOpen then
 					if Section:GetAttribute('Height') then
@@ -8574,7 +8493,7 @@ local function createWindow(Config : Window)
 						});
 					else
 						Compkiller:_Animation(Section,TweenInfo.new(0.4,Enum.EasingStyle.Quint),{
-							Size = UDim2.new(1, 0, 0, math.abs(UIListLayout.AbsoluteContentSize.Y) - 1)
+							Size = UDim2.new(1, 0, 0, math.abs((UIListLayout.AbsoluteContentSize.Y/uiScale.Scale)) - 1)
 						});
 					end;
 
@@ -8600,7 +8519,7 @@ local function createWindow(Config : Window)
 					if v:IsA('Frame') then
 						if v ~= Section then
 							frameFound += 1;
-							allscale += v:GetAttribute('HEIGHTSCALE') or v.AbsoluteSize.Y;
+							allscale += v:GetAttribute('HEIGHTSCALE') or (v.AbsoluteSize.Y/uiScale.Scale);
 
 							if v.LayoutOrder < Section.LayoutOrder then
 								if WindowArgs.THREADS[v] then
@@ -8621,18 +8540,18 @@ local function createWindow(Config : Window)
 				if Latest >= frameFound then
 					local lscale = 25;
 
-					if allscale >= (Parent.AbsoluteSize.Y - lscale) or UIListLayout.AbsoluteContentSize.Y >= (Parent.AbsoluteSize.Y - lscale) then
+					if allscale >= ((Parent.AbsoluteSize.Y/uiScale.Scale) - lscale) or (UIListLayout.AbsoluteContentSize.Y/uiScale.Scale) >= ((Parent.AbsoluteSize.Y/uiScale.Scale) - lscale) then
 						Section:SetAttribute('Height',nil);
 					else
 						local parentScale = 0;
 
 						for i,v in next , Parent:GetChildren() do
 							if v:IsA('Frame') then
-								parentScale += (v:GetAttribute('HEIGHTSCALE') or v.AbsoluteSize.Y) + ParentLayout.Padding.Offset;
+								parentScale += (v:GetAttribute('HEIGHTSCALE') or (v.AbsoluteSize.Y/uiScale.Scale)) + ParentLayout.Padding.Offset;
 							end;
 						end;
 
-						local remainingHeight = UIListLayout.AbsoluteContentSize.Y + (Parent.AbsoluteSize.Y - (parentScale));
+						local remainingHeight = (UIListLayout.AbsoluteContentSize.Y/uiScale.Scale) + ((Parent.AbsoluteSize.Y/uiScale.Scale) - (parentScale));
 
 						Section:SetAttribute('Height',remainingHeight);
 					end;
@@ -8648,10 +8567,10 @@ local function createWindow(Config : Window)
 				refreshScale();
 			end)
 
-			Section:SetAttribute('HEIGHTSCALE',UIListLayout.AbsoluteContentSize.Y);
+			Section:SetAttribute('HEIGHTSCALE',(UIListLayout.AbsoluteContentSize.Y/uiScale.Scale));
 
 			UIListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
-				Section:SetAttribute('HEIGHTSCALE',math.max(UIListLayout.AbsoluteContentSize.Y , Section:GetAttribute('HEIGHTSCALE')));
+				Section:SetAttribute('HEIGHTSCALE',math.max((UIListLayout.AbsoluteContentSize.Y/uiScale.Scale) , Section:GetAttribute('HEIGHTSCALE')));
 
 				refresh()
 			end);
@@ -8865,7 +8784,7 @@ local function createWindow(Config : Window)
 		MovementFrame.Size = UDim2.new(1, 0, 1, 0)
 		MovementFrame.ZIndex = 9
 
-		Compkiller:Drag(MovementFrame,MainFrame,0.1)
+		WindowArgs.CancelDrag = Compkiller:Drag(MovementFrame,MainFrame,0.1)
 
 		table.insert(Compkiller.Elements.Highlight,{
 			Element = SelectionFrame,
@@ -8874,15 +8793,15 @@ local function createWindow(Config : Window)
 
 		local previousY, previousVisible, previousWidth, previousTab, markerTween
 		while task.wait() and MainFrame.Parent do
-			local width = TabFrame.AbsoluteSize.X - 35
+			local width = TabFrame.AbsoluteSize.X / uiScale.Scale - 35
 			if width ~= previousWidth then
 				previousWidth = width
 				BlurElement.Size = UDim2.new(1,width,1,0)
 				MovementFrame.Size = BlurElement.Size
 			end
 			local tab = WindowArgs.SelectedTab
-			local y = tab and math.round(tab.AbsolutePosition.Y - TabButtons.AbsolutePosition.Y + (tab.AbsoluteSize.Y - 32)/2)
-			local visible = y ~= nil and y >= 0 and y+32 <= TabButtons.AbsoluteSize.Y
+			local y = tab and math.round((tab.AbsolutePosition.Y - TabButtons.AbsolutePosition.Y + tab.AbsoluteSize.Y/2)/uiScale.Scale - 16)
+			local visible = y ~= nil and y >= 0 and y+32 <= TabButtons.AbsoluteSize.Y/uiScale.Scale + 0.5
 			if WindowArgs.IsOpen and visible and (previousTab ~= tab or previousY ~= y or not previousVisible) then
 				if markerTween then markerTween:Cancel() markerTween = nil end
 				local target = UDim2.new(1,0,0,y)
@@ -8895,7 +8814,7 @@ local function createWindow(Config : Window)
 			end
 			if WindowArgs.IsOpen and previousVisible ~= visible then
 				previousVisible = visible
-				Compkiller:_Animation(SelectionFrame,TweenInfo.new(0.1),{BackgroundTransparency = visible and 0 or 1})
+				Compkiller:_Animation(SelectionFrame,markerFade,{BackgroundTransparency = visible and 0 or 1})
 			end
 			if WindowArgs.AlwayShowTab and WindowArgs.IsOpen then
 				TabHover:Fire(true);
@@ -9721,12 +9640,17 @@ local function adaptPage(page, window)
 	return page
 end
 
+local installAnimeOverlay
+do
+local writefile, makefolder = env.writefile, env.makefolder
 local ANIME_OVERLAY_FRAMES_RAW_URL = "https://avernushub.vercel.app/b64.lua"
 local ANIME_OVERLAY_FRAME_COUNT = 0
-local ANIME_OVERLAY_FRAME_DURATION = 1 / 60
+local ANIME_OVERLAY_FRAME_DURATION = 1 / 30
 local cachedAnimeOverlayFrames
+
 local function loadAnimeOverlayFrames()
 	if cachedAnimeOverlayFrames then return cachedAnimeOverlayFrames end
+
 	local ok, frames = pcall(function()
 		return loadstring(game:HttpGet(ANIME_OVERLAY_FRAMES_RAW_URL))()
 	end)
@@ -9742,15 +9666,18 @@ local function loadAnimeOverlayFrames()
 			error("[AvernusLib] Missing/invalid animation frame " .. tostring(frameIndex), 2)
 		end
 	end
+
 	ANIME_OVERLAY_FRAME_COUNT = sourceFrameCount
 	cachedAnimeOverlayFrames = frames
 	return cachedAnimeOverlayFrames
 end
+
 local ANIME_OVERLAY_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local ANIME_OVERLAY_LOOKUP = {}
 for i = 1, #ANIME_OVERLAY_ALPHABET do
 	ANIME_OVERLAY_LOOKUP[string.byte(ANIME_OVERLAY_ALPHABET, i)] = i - 1
 end
+
 local function decodeAnimeOverlayBase64(data)
 	local chunks = {}
 	local chunkCount = 0
@@ -9759,6 +9686,7 @@ local function decodeAnimeOverlayBase64(data)
 	local buffer = 0
 	local bitCount = 0
 	local unpackValues = table.unpack or unpack
+
 	local function flushBytes()
 		if byteCount == 0 then return end
 		chunkCount += 1
@@ -9766,6 +9694,7 @@ local function decodeAnimeOverlayBase64(data)
 		table.clear(bytes)
 		byteCount = 0
 	end
+
 	for i = 1, #data do
 		local value = ANIME_OVERLAY_LOOKUP[string.byte(data, i)]
 		if value ~= nil then
@@ -9783,12 +9712,14 @@ local function decodeAnimeOverlayBase64(data)
 	flushBytes()
 	return table.concat(chunks)
 end
+
 local cachedAnimeOverlayAssets
 local function getAnimeOverlayAssets()
 	if cachedAnimeOverlayAssets then return cachedAnimeOverlayAssets end
-	if type(env.writefile) ~= "function" then
+	if type(writefile) ~= "function" then
 		return nil, "writefile is not available in this executor"
 	end
+
 	local assetLoaders = {}
 	if type(getcustomasset) == "function" then table.insert(assetLoaders, getcustomasset) end
 	if type(getsynasset) == "function" and getsynasset ~= getcustomasset then
@@ -9797,25 +9728,26 @@ local function getAnimeOverlayAssets()
 	if #assetLoaders == 0 then
 		return nil, "getcustomasset/getsynasset is not available in this executor"
 	end
-	if type(env.makefolder) == "function" then pcall(env.makefolder, "AvernusLib") end
+	if type(makefolder) == "function" then pcall(makefolder, "AvernusLib") end
+
 	local assets = {}
 	local assetByPayload = {}
 	local encodedFrames = loadAnimeOverlayFrames()
 	for frameIndex, encodedFrame in ipairs(encodedFrames) do
-        if frameIndex % 4 == 0 then task.wait() end
 		local loadedAsset = assetByPayload[encodedFrame]
 		if not loadedAsset then
 			local imageData = decodeAnimeOverlayBase64(encodedFrame)
 			local fileName = string.format("MalfoidAnimation_Original180_v5_Frame_%03d.png", frameIndex)
 			local imagePath = "AvernusLib/" .. fileName
-			local wrote, writeResult = pcall(env.writefile, imagePath, imageData)
+			local wrote, writeResult = pcall(writefile, imagePath, imageData)
 			if not wrote or writeResult == false then
 				imagePath = "AvernusLib_" .. fileName
-				wrote, writeResult = pcall(env.writefile, imagePath, imageData)
+				wrote, writeResult = pcall(writefile, imagePath, imageData)
 			end
 			if not wrote or writeResult == false then
 				return nil, "could not write animation frame " .. tostring(frameIndex)
 			end
+
 			for _, loader in ipairs(assetLoaders) do
 				local ok, asset = pcall(loader, imagePath)
 				if ok and type(asset) == "string" and asset ~= "" then
@@ -9830,25 +9762,414 @@ local function getAnimeOverlayAssets()
 		end
 		assets[frameIndex] = loadedAsset
 	end
+
 	cachedAnimeOverlayAssets = assets
 	return assets
 end
 
+installAnimeOverlay = function(WindowSignal, config, section)
+	local destroyed = false
+	local Services = {UserInputService=UserInputService, ContentProvider=game:GetService("ContentProvider")}
+	local UI = {}
+	function UI.new(class, props)
+		if destroyed then error("Window closed") end
+		local item = Instance.new(class)
+		for key,value in pairs(props) do
+			if key ~= "Parent" then item[key] = value end
+		end
+		item.Parent = props.Parent
+		return item
+	end
+	local NeverZen = {ProtectGui=Compkiller.ProtectGui}
+	function NeverZen:RandomString() return Compkiller:_RandomString() end
+	function NeverZen:SafeParent(gui)
+		gui.Parent = WindowSignal.Root.Parent
+	end
+	local AnimeImageOptions = typeof(config.AnimeImage) == "table" and config.AnimeImage or {};
+	local AnimeImageDefault = config.AnimeImage == true or AnimeImageOptions.Default == true or AnimeImageOptions.Enabled == true;
+	local AnimeImageAspectRatio = 1327 / 1920;
+	local animeImageGui = nil;
+	local animeImageLabel = nil;
+	local animeDragging = false;
+	local animeAnimationAssets = nil;
+	local animeAnimationLabels = {};
+	local animeAnimationConnection = nil;
+	local animeFrameIndex = 1;
+	local animeFrameAccumulator = 0;
+	local animeImageVisible = false;
+	local animeImageBasePosition = AnimeImageOptions.Position or UDim2.new(1, -24, 1, -24);
+	local configuredAnimeSize = AnimeImageOptions.Size;
+	local animeImageHeight = math.clamp(tonumber(AnimeImageOptions.Height) or (typeof(configuredAnimeSize) == "UDim2" and configuredAnimeSize.Y.Offset > 0 and configuredAnimeSize.Y.Offset or 450), 160, 520);
+	local animeImageSize = configuredAnimeSize or UDim2.fromOffset(math.floor(animeImageHeight * AnimeImageAspectRatio + 0.5), animeImageHeight);
+	local animeImageDraggable = AnimeImageOptions.Draggable == true;
+	local setAnimeImageSwitch = nil;
+	local setAnimeDraggableSwitch = nil;
+	local setAnimeSizeSlider = nil;
+	WindowSignal.AnimeImageVisible = false;
+	WindowSignal.AnimeImageHeight = animeImageHeight;
+	WindowSignal.AnimeImagePosition = animeImageBasePosition;
+	WindowSignal.AnimeImageDraggable = animeImageDraggable;
+	local connections = {};
+	local dragInteractions = {};
+	local function bind(signal, fn)
+		local connection = signal:Connect(fn);
+		table.insert(connections, connection);
+		return connection;
+	end;
+
+	local function addDrag(handler)
+		table.insert(dragInteractions, handler);
+	end;
+
+	bind(Services.UserInputService.InputChanged, function(input)
+		if #dragInteractions == 0 then return end;
+		if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end;
+		for i = #dragInteractions, 1, -1 do
+			local handler = dragInteractions[i];
+			if handler and handler.update then
+				handler.update(input.Position);
+			end
+		end
+	end);
+
+	bind(Services.UserInputService.InputEnded, function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end;
+		for i = #dragInteractions, 1, -1 do
+			local handler = dragInteractions[i];
+			table.remove(dragInteractions, i);
+			if handler and handler.release then
+				pcall(handler.release);
+			end
+		end
+	end);
+	local function clampAnimeImagePosition(position)
+		if typeof(position) ~= "UDim2" or not animeImageLabel then return position end
+		local ok, viewport = pcall(function()
+			return workspace.CurrentCamera.ViewportSize
+		end)
+		if not ok or not viewport then return position end
+		local size = Vector2.new(
+			animeImageSize.X.Scale * viewport.X + animeImageSize.X.Offset,
+			animeImageSize.Y.Scale * viewport.Y + animeImageSize.Y.Offset
+		)
+		if size.X <= 0 or size.Y <= 0 then size = animeImageLabel.AbsoluteSize end
+		if size.X <= 0 or size.Y <= 0 then
+			size = Vector2.new(math.floor(animeImageHeight * AnimeImageAspectRatio + 0.5), animeImageHeight)
+		end
+		local anchor = animeImageLabel.AnchorPoint
+		local x = position.X.Scale * viewport.X + position.X.Offset
+		local y = position.Y.Scale * viewport.Y + position.Y.Offset
+		local minX = size.X * anchor.X
+		local maxX = viewport.X - size.X * (1 - anchor.X)
+		local minY = size.Y * anchor.Y
+		local maxY = viewport.Y - size.Y * (1 - anchor.Y)
+		if maxX < minX then maxX = minX end
+		if maxY < minY then maxY = minY end
+		x = math.clamp(x, minX, maxX)
+		y = math.clamp(y, minY, maxY)
+		return UDim2.new(
+			position.X.Scale, x - position.X.Scale * viewport.X,
+			position.Y.Scale, y - position.Y.Scale * viewport.Y
+		)
+	end
+
+	local function setAnimeImagePosition(position)
+		if typeof(position) ~= "UDim2" then return false end
+		if animeImageLabel then position = clampAnimeImagePosition(position) end
+		animeImageBasePosition = position
+		WindowSignal.AnimeImagePosition = position
+		if animeImageLabel and not animeDragging then animeImageLabel.Position = position end
+		return true
+	end
+
+	local function setAnimeImageHeight(height, skipSwitchSync)
+		local value = math.clamp(math.floor((tonumber(height) or animeImageHeight) + 0.5), 160, 520)
+		animeImageHeight = value
+		animeImageSize = UDim2.fromOffset(math.floor(value * AnimeImageAspectRatio + 0.5), value)
+		WindowSignal.AnimeImageHeight = value
+		if animeImageLabel then
+			animeImageLabel.Size = animeImageSize
+			animeImageBasePosition = clampAnimeImagePosition(animeImageBasePosition)
+			animeImageLabel.Position = animeImageBasePosition
+			WindowSignal.AnimeImagePosition = animeImageBasePosition
+		end
+		if not skipSwitchSync and setAnimeSizeSlider then pcall(setAnimeSizeSlider, value) end
+		return value
+	end
+
+	local function setAnimeImageDraggable(value, skipSwitchSync)
+		animeImageDraggable = value and true or false
+		WindowSignal.AnimeImageDraggable = animeImageDraggable
+		if animeImageLabel then animeImageLabel.Active = animeImageDraggable end
+		if not skipSwitchSync and setAnimeDraggableSwitch then pcall(setAnimeDraggableSwitch, animeImageDraggable) end
+		return true
+	end
+
+	local function stopAnimeImageAnimation()
+		if animeAnimationConnection then
+			pcall(function() animeAnimationConnection:Disconnect() end)
+			animeAnimationConnection = nil
+		end
+	end
+
+	local function setAnimeAnimationFrame(index)
+		if not animeAnimationAssets or not animeAnimationLabels then return false end
+		local normalized = ((index - 1) % ANIME_OVERLAY_FRAME_COUNT) + 1
+		local nextLabel = animeAnimationLabels[normalized]
+		if not nextLabel or not nextLabel.Parent then return false end
+
+		nextLabel.Size = animeImageSize
+		nextLabel.Position = animeImageBasePosition
+		-- Enforce exactly one visible frame, even if a stale label survived an earlier update.
+		for _, frameLabel in ipairs(animeAnimationLabels) do
+			if frameLabel ~= nextLabel and (frameLabel.Visible or frameLabel.Active) then
+				frameLabel.Visible = false
+				frameLabel.Active = false
+			end
+		end
+		nextLabel.Active = animeImageDraggable
+		nextLabel.Visible = true
+		animeImageLabel = nextLabel
+		WindowSignal.AnimeImage = animeImageLabel
+		animeFrameIndex = normalized
+		WindowSignal.AnimeImageFrame = normalized
+		return true
+	end
+
+	local function startAnimeImageAnimation()
+		if animeAnimationConnection or not animeImageVisible or not animeImageGui or not animeImageGui.Enabled
+			or not animeImageLabel or not animeImageLabel.Parent or not animeAnimationAssets then return end
+		local ok, connection = pcall(function()
+			return RunService.RenderStepped:Connect(function(deltaTime)
+				if destroyed or not animeImageVisible or not animeImageGui or not animeImageGui.Enabled
+					or not animeImageLabel or not animeImageLabel.Parent then
+					stopAnimeImageAnimation()
+					return
+				end
+				animeFrameAccumulator += deltaTime
+				local framesToAdvance = math.floor(animeFrameAccumulator / ANIME_OVERLAY_FRAME_DURATION)
+				if framesToAdvance <= 0 then return end
+				animeFrameAccumulator -= framesToAdvance * ANIME_OVERLAY_FRAME_DURATION
+				setAnimeAnimationFrame(animeFrameIndex + framesToAdvance)
+			end)
+		end)
+		if ok then animeAnimationConnection = connection end
+	end
+
+	local function createAnimeOverlay()
+		local imageAssets, assetError = getAnimeOverlayAssets()
+		if not imageAssets then error(assetError or "failed to load linked anime animation") end
+		animeAnimationAssets = imageAssets
+		animeAnimationLabels = {}
+
+		animeImageGui = UI.new("ScreenGui", {
+			Name = "Avernus_AnimeOverlay_" .. NeverZen:RandomString(),
+			ResetOnSpawn = false,
+			IgnoreGuiInset = true,
+			ZIndexBehavior = Enum.ZIndexBehavior.Global,
+			DisplayOrder = AnimeImageOptions.DisplayOrder or 51,
+		})
+		NeverZen:SafeParent(animeImageGui)
+		NeverZen.ProtectGui(animeImageGui)
+
+		animeImageBasePosition = clampAnimeImagePosition(animeImageBasePosition)
+
+		local function bindAnimeImageDrag(imageLabel)
+			bind(imageLabel.InputBegan, function(input)
+				if destroyed or not animeImageVisible or not animeImageDraggable or animeDragging then return end
+				if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+				local startInput = input.Position
+				local startPosition = imageLabel.Position
+				animeImageLabel = imageLabel
+				WindowSignal.AnimeImage = imageLabel
+				animeDragging = true
+				addDrag({
+					update = function(position)
+						if not animeDragging or not animeImageLabel or not animeImageLabel.Parent then return end
+						local delta = position - startInput
+					local nextPosition = UDim2.new(
+						startPosition.X.Scale, startPosition.X.Offset + delta.X,
+						startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
+						)
+						animeImageBasePosition = clampAnimeImagePosition(nextPosition)
+						if animeImageLabel and animeImageLabel.Parent then animeImageLabel.Position = animeImageBasePosition end
+						WindowSignal.AnimeImagePosition = animeImageBasePosition
+					end,
+					release = function()
+						if not animeDragging then return end
+						animeDragging = false
+						if animeImageLabel and animeImageLabel.Parent then
+							animeImageBasePosition = animeImageLabel.Position
+							WindowSignal.AnimeImagePosition = animeImageBasePosition
+						end
+					end,
+				})
+			end)
+		end
+
+		-- Keep one preloaded ImageLabel per frame; only the current frame is visible.
+		for frameIndex, asset in ipairs(imageAssets) do
+			local imageLabel = UI.new("ImageLabel", {
+				Name = "AnimeCharacterFrame_" .. tostring(frameIndex),
+				Parent = animeImageGui,
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				AnchorPoint = AnimeImageOptions.AnchorPoint or Vector2.new(1, 1),
+				Position = animeImageBasePosition,
+				Size = animeImageSize,
+				Image = asset,
+				ImageTransparency = AnimeImageOptions.Transparency or 0,
+				ScaleType = Enum.ScaleType.Fit,
+				ClipsDescendants = false,
+				ZIndex = 1,
+				Active = frameIndex == 1 and animeImageDraggable,
+				Visible = frameIndex == 1,
+			})
+			table.insert(animeAnimationLabels, imageLabel)
+			bindAnimeImageDrag(imageLabel)
+		end
+		animeImageLabel = animeAnimationLabels[1]
+		if not animeImageLabel then error("no animation frames were loaded") end
+		WindowSignal.AnimeImage = animeImageLabel
+		animeFrameIndex = 1
+		animeFrameAccumulator = 0
+
+		local preloadFailure = nil
+		Services.ContentProvider:PreloadAsync(animeAnimationLabels, function(contentId, status)
+			if status ~= Enum.AssetFetchStatus.Success and not preloadFailure then
+				preloadFailure = tostring(contentId) .. " (" .. tostring(status) .. ")"
+			end
+		end)
+		if preloadFailure then
+			error("could not preload all animation frames: " .. preloadFailure)
+		end
+
+		setAnimeAnimationFrame(1)
+	end
+
+	local function setAnimeImageVisible(value, skipSwitchSync)
+		if destroyed then return false end
+		local visible = value and true or false
+		if visible then
+			if not animeImageGui or not animeImageGui.Parent then
+				local ok, err = pcall(createAnimeOverlay)
+				if not ok then
+					if animeImageGui then pcall(function() animeImageGui:Destroy() end) end
+					animeImageGui = nil
+					animeImageLabel = nil
+					animeAnimationLabels = {}
+					animeAnimationAssets = nil
+					WindowSignal.AnimeImage = nil
+					warn("[AvernusLib] Could not show the linked anime image: " .. tostring(err))
+					return false
+				end
+			end
+			animeImageGui.Enabled = true
+		else
+			animeDragging = false
+			if animeImageGui then animeImageGui.Enabled = false end
+		end
+		animeImageVisible = visible
+		WindowSignal.AnimeImageVisible = visible
+		if visible then
+			animeFrameIndex = 1
+			animeFrameAccumulator = 0
+			setAnimeAnimationFrame(1)
+			startAnimeImageAnimation()
+		else
+			stopAnimeImageAnimation()
+		end
+		if not skipSwitchSync and setAnimeImageSwitch then pcall(setAnimeImageSwitch, visible) end
+		return true
+	end
+
+	function WindowSignal:SetAnimeImageVisible(value)
+		return setAnimeImageVisible(value, false)
+	end
+
+	function WindowSignal:ToggleAnimeImage()
+		return setAnimeImageVisible(not animeImageVisible, false)
+	end
+
+	function WindowSignal:SetAnimeImageSize(height)
+		return setAnimeImageHeight(height, false)
+	end
+	WindowSignal.SetAnimeImageHeight = WindowSignal.SetAnimeImageSize
+
+	function WindowSignal:SetAnimeImagePosition(position)
+		return setAnimeImagePosition(position)
+	end
+
+	function WindowSignal:ResetAnimeImagePosition()
+		return setAnimeImagePosition(AnimeImageOptions.Position or UDim2.new(1, -24, 1, -24))
+	end
+
+	function WindowSignal:SetAnimeImageDraggable(value)
+		return setAnimeImageDraggable(value, false)
+	end
+
+	WindowSignal.SetAnimeImage = WindowSignal.SetAnimeImageVisible
+
+	local function cleanup()
+		for _,connection in ipairs(connections) do connection:Disconnect() end
+		table.clear(connections)
+		table.clear(dragInteractions)
+		stopAnimeImageAnimation()
+		animeDragging = false
+		animeAnimationAssets = nil
+		animeAnimationLabels = {}
+		if animeImageGui then
+			pcall(function() animeImageGui:Destroy() end)
+			animeImageGui = nil
+			animeImageLabel = nil
+		end
+		animeImageVisible = false
+		WindowSignal.AnimeImageVisible = false
+
+		WindowSignal.AnimeImage = nil
+	end
+	WindowSignal.Root.Destroying:Connect(function()
+		destroyed = true
+		cleanup()
+	end)
+	-- Share the Settings actions section: separate auto-sized sections in one column
+	-- could overlap while their heights and scroll layout were being recalculated.
+	local control, busy, wanted
+	local function request(value)
+		wanted = value
+		if destroyed or busy then return end
+		busy = true
+		while not destroyed and wanted ~= animeImageVisible do
+			local ok = setAnimeImageVisible(wanted, true)
+			if not ok then
+				wanted = false
+				if not destroyed and control:GetValue() then control:SetValue(false) end
+				break
+			end
+		end
+		busy = false
+		if destroyed then cleanup() end
+	end
+	control = section:AddToggle({
+		Name="Hentai Girl", Flag="AnimeOverlay", Default=AnimeImageDefault,
+		Callback=function(value)
+			if control and control:GetValue() == value then request(value) end
+		end
+	})
+	setAnimeImageSwitch = function(value)
+		if not destroyed and control:GetValue() ~= value then control:SetValue(value) end
+	end
+	if AnimeImageDefault then task.spawn(request,true) end
+	return function() control:SetValue(AnimeImageDefault) end
+end
+end
+
 local function installSettings(window,config)
     local backend,configs = Compkiller,window.ConfigManager
-local function notify(title, content, duration)
-    return backend:Notification().new({
-        Title = title,
-        Content = content,
-        Icon = "bell",
-        Duration = duration or 3,
-    })
-end
     local tab = window:DrawTab({Name="Settings",Icon="settings"})
     window.SettingsEntry = window.Tabs[#window.Tabs]
     window.SettingsEntry.Root.LayoutOrder = 1000000
     local appearance = tab:DrawSection({Name="Interface",Position="left"})
-    local anime = tab:DrawSection({Name="Anime Overlay",Position="right"})
         local fontEntries = {
             {"Builder Sans", "BuilderSans"},
             {"Roboto Mono", "RobotoMono"}, {"Roboto", "Roboto"},
@@ -9886,138 +10207,71 @@ end
     window.Root.DescendantAdded:Connect(function(object)
         if currentFont then task.defer(applyFont,object) end
     end)
-    appearance:AddDropdown({Name="Font",Flag="InterfaceFont",Default="Gotham Medium",
+    local originalAccent,originalKey = backend.Colors.Highlight,config.Keybind
+    local fontControl = appearance:AddDropdown({Name="Font",Flag="InterfaceFont",Default="Gotham Medium",
         Values=fontNames,
         Callback=function(name)
             currentFont = fonts[name] or fonts["Gotham Medium"]
             for _,object in ipairs(window.Root:GetDescendants()) do applyFont(object) end
         end})
-    appearance:AddColorPicker({Name="Accent Color",Flag="AccentColor",Default=backend.Colors.Highlight,
+    local accentControl = appearance:AddColorPicker({Name="Accent Color",Flag="AccentColor",Default=backend.Colors.Highlight,
         Callback=function(color)
             if color ~= backend.Colors.Highlight then
                 backend:ChangeHighlightColor(color)
                 backend:RefreshCurrentColor()
             end
         end})
-    appearance:AddKeybind({Name="Toggle Menu",Flag="MenuKeybind",Default=config.Keybind,
+    local keyControl = appearance:AddKeybind({Name="Toggle Menu",Flag="MenuKeybind",Default=config.Keybind,
         Blacklist={"MouseLeft","MouseRight"},Callback=function(key) config.Keybind=key end})
-    local function slider(section,name,flag,low,high,initial,callback)
-        return section:AddSlider({Name=name,Flag=flag,Min=low,Max=high,Default=initial,Type="%",
-            Callback=function(value) callback(value/100) end})
-    end
-    slider(appearance,"Window Transparency","WindowTransparency",0,75,0,function(v)
-        window.Frame.BackgroundTransparency = v
-    end)
-    slider(appearance,"Tab Panel Transparency","TabPanelTransparency",0,100,4,function(v)
-        window.TabPanel.BackgroundTransparency = v
-    end)
 
-    local container,current,connection,toggle
-    local generation,opacity,scale,speed = 0,0,1,1
-    local running = false
-    local function layout()
-        if current then current.ImageTransparency = opacity end
-        if container then
-            container.Size = UDim2.fromOffset(math.round(360*scale),math.round(480*scale))
+    local scaleControl = appearance:AddSlider({
+        Name="UI Scale", Flag="InterfaceScale", Min=75, Max=125, Default=100, Type="%",
+        Callback=function(value)
+            window.UIScale.Scale = math.clamp(value,75,125)/100
         end
-    end
-    local function stop()
-        generation += 1
-        running = false
-        if connection then connection:Disconnect() connection=nil end
-        current = nil
-        if container then container:Destroy() container=nil end
-    end
-    window.Root.Destroying:Connect(stop)
-    local function play(enabled)
-        if not enabled then stop() return end
-        if running or not window.Root.Parent then return end
-        running = true
-        local token = generation
-        task.spawn(function()
-            local function active()
-                return token == generation and window.Root.Parent ~= nil
+    })
+    local initialParticles = not not config.Particles
+    local particles
+    particles = appearance:AddToggle({
+        Name="Particles", Flag="InterfaceParticles", Default=initialParticles,
+        Callback=function(enabled)
+            if window.Root.Parent and particles and particles:GetValue() == enabled then
+                window:SetParticles(enabled)
             end
-            local function fail(reason)
-                stop()
-                toggle:SetValue(false)
-                notify("Anime Overlay",tostring(reason):sub(1,100))
-            end
-            local ok,assets,message = pcall(getAnimeOverlayAssets)
-            if not active() then return end
-            if not ok or not assets then
-                fail(ok and message or assets)
-                return
-            end
-            container = Instance.new("Frame")
-            container.Name = "AnimeOverlay"
-            container.BackgroundTransparency = 1
-            container.AnchorPoint = Vector2.new(1,1)
-            container.Position = UDim2.new(1,-24,1,-24)
-            container.Active = false
-            container.ZIndex = 1
-            layout()
-            container.Parent = window.Root
-            local timeline,unique,byAsset = {},{},{}
-            for i,asset in ipairs(assets) do
-                local frame = byAsset[asset]
-                if not frame then
-                    frame = Instance.new("ImageLabel")
-                    frame.Visible = false
-                    frame.BackgroundTransparency = 1
-                    frame.Size = UDim2.fromScale(1,1)
-                    frame.ScaleType = Enum.ScaleType.Fit
-                    frame.Image = asset
-                    frame.Parent = container
-                    byAsset[asset] = frame
-                    unique[#unique+1] = frame
-                end
-                timeline[i] = frame
-            end
-            pcall(function() game:GetService("ContentProvider"):PreloadAsync(unique) end)
-            if not active() then return end
-            local function show(frame)
-                if frame == current or not frame.IsLoaded then return end
-                frame.ImageTransparency = opacity
-                frame.Visible = true
-                if current then current.Visible = false end
-                current = frame
-            end
-            local index,elapsed = 1,0
-            local deadline = os.clock()+10
-            repeat
-                for i,frame in ipairs(timeline) do
-                    if frame.IsLoaded then
-                        index = i
-                        show(frame)
-                        break
-                    end
-                end
-                if current then break end
-                if os.clock() >= deadline then
-                    fail("No animation frames loaded")
-                    return
-                end
-                task.wait(0.1)
-            until not active()
-            if not active() then return end
-            connection = RunService.RenderStepped:Connect(function(dt)
-                elapsed += dt*speed
-                local steps = math.floor(elapsed/ANIME_OVERLAY_FRAME_DURATION)
-                if steps < 1 then return end
-                elapsed -= steps*ANIME_OVERLAY_FRAME_DURATION
-                index = (index-1+steps)%#timeline+1
-                show(timeline[index])
-            end)
-        end)
-    end
-    toggle = anime:AddToggle({Name="Anime Overlay",Flag="AnimeOverlay",Default=false,Callback=play})
-    slider(anime,"Transparency","AnimeOverlayTransparency",0,100,0,function(v) opacity=v layout() end)
-    slider(anime,"Size","AnimeOverlaySize",50,150,100,function(v) scale=v layout() end)
-    slider(anime,"Speed","AnimeOverlaySpeed",25,200,100,function(v) speed=v end)
+        end
+    })
+    window.ParticlesControl = particles
+    local actions = tab:DrawSection({Name="Actions",Position="right"})
+    local resetOverlay = installAnimeOverlay(window,config,actions)
+    local reset = false
+    actions:AddButton({Name="Reset Window Position",Icon="move",Callback=function()
+        window:ResetPosition()
+    end})
+    actions:AddButton({Name="Reset Settings",Icon="rotate-ccw",Callback=function()
+        reset = true
+        backend:_CloseOverlays(window.Root)
+        fontControl:SetValue("Gotham Medium")
+        accentControl:SetValue(originalAccent,0)
+        keyControl:SetValue(originalKey)
+        scaleControl:SetValue(100)
+        particles:SetValue(initialParticles)
+        resetOverlay()
+        window:ResetPosition()
+    end})
+    actions:AddButton({Name="Unload UI",Icon="power",Callback=function()
+        if not window.Root.Parent then return end
+        backend:_CloseOverlays(window.Root)
+        if #backend.Windows <= 1 then
+            backend:Unload()
+        else
+            local index = table.find(backend.Windows,window.Root)
+            if index then table.remove(backend.Windows,index) end
+            window.Root:Destroy()
+        end
+    end})
 
     task.delay(2.5, function()
-        if not window.Root.Parent then return end
+        if reset or not window.Root.Parent then return end
         local names = configs:GetConfigs()
         for name, enabled in pairs(configs:GetAutoLoadMap()) do
             if enabled and table.find(names,name) then
@@ -10057,6 +10311,10 @@ function NeverZen.new(options)
 		if layer then layer:Destroy() layer = nil end
 	end
 	function window:SetParticles(on)
+		on = not not on
+		if self.ParticlesControl and self.ParticlesControl:GetValue() ~= on then
+			self.ParticlesControl:SetValue(on)
+		end
 		if not on then clearParticles() return end
 		if layer then return end
 		layer = Instance.new("Frame")
@@ -10103,7 +10361,8 @@ function NeverZen.new(options)
 		local time, count, opacity = 0,0,0
 		local function render(dt)
 			local size = layer.AbsoluteSize
-			local width,height = size.X,size.Y
+			local factor = window.UIScale.Scale
+			local width,height = size.X/factor,size.Y/factor
 			if width < 2 or height < 2 then return end
 			dt = math.min(dt,0.05)
 			opacity = math.clamp(opacity + (window.IsOpen and 3 or -7)*dt,0,1)
@@ -10123,7 +10382,7 @@ function NeverZen.new(options)
 			if UserInputService.MouseEnabled then
 				local mouse = UserInputService:GetMouseLocation()
 				local pos = layer.AbsolutePosition
-				mx,my = mouse.X-pos.X,mouse.Y-pos.Y
+				mx,my = (mouse.X-pos.X)/factor,(mouse.Y-pos.Y)/factor
 			end
 			local follow = 1-math.exp(-7*dt)
 			for i=1,count do
@@ -10154,6 +10413,5 @@ function NeverZen.new(options)
 	installSettings(window,config)
 	return window
 end
-
 
 return NeverZen
