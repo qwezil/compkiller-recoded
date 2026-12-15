@@ -10199,7 +10199,6 @@ installAnimeOverlay = function(WindowSignal, config, section)
 	setAnimeImageSwitch = function(value)
 		if not destroyed and control:GetValue() ~= value then control:SetValue(value) end
 	end
-	section:AddParagraph({Title="",Content="First load may take a few seconds and briefly freeze the game."})
 	if AnimeImageDefault then task.spawn(request,true) end
 	return function() control:SetValue(AnimeImageDefault) end
 end
@@ -10282,7 +10281,7 @@ local function installSettings(window,config)
         end
     })
     window.ParticlesControl = particles
-    local actions = tab:DrawSection({Name="Overlay & actions",Position="right"})
+    local actions = tab:DrawSection({Name="Actions",Position="right"})
     local resetOverlay = installAnimeOverlay(window,config,actions)
     local reset = false
     actions:AddButton({Name="Reset Window Position",Icon="move",Callback=function()
