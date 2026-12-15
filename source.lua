@@ -8477,105 +8477,34 @@ local function createWindow(Config : Window)
 				UIListLayout = UIListLayout,
 			};
 
-			local refresh = function(Upvalue)
-				if not SectionText.Text:byte() then
-					Header.Visible = false;
-				else
-					Header.Visible = true;
-				end;
+			local function refresh()
+				Header.Visible = SectionText.Text:byte() ~= nil
+				local contentHeight = UIListLayout.AbsoluteContentSize.Y / uiScale.Scale
+				local targetHeight = IsOpen and math.max(35, contentHeight - 1) or 35
+				Section:SetAttribute('OrigninalScale', targetHeight)
+				Section:SetAttribute('HEIGHTSCALE', targetHeight)
 
-				Section:SetAttribute('OrigninalScale',(UIListLayout.AbsoluteContentSize.Y/uiScale.Scale));
-
+				Section:SetAttribute('Height', nil)
+				Section.Size = UDim2.new(1, 0, 0, targetHeight)
 				if IsOpen then
-					if Section:GetAttribute('Height') then
-						Compkiller:_Animation(Section,TweenInfo.new(0.4,Enum.EasingStyle.Quint),{
-							Size = UDim2.new(1, 0, 0, math.abs(Section:GetAttribute('Height')) + 5)
-						});
-					else
-						Compkiller:_Animation(Section,TweenInfo.new(0.4,Enum.EasingStyle.Quint),{
-							Size = UDim2.new(1, 0, 0, math.abs((UIListLayout.AbsoluteContentSize.Y/uiScale.Scale)) - 1)
-						});
-					end;
-
-					TabArgs.SectionClose[Parent][Section] = nil;
+					TabArgs.SectionClose[Parent][Section] = nil
 				else
-					TabArgs.SectionClose[Parent][Section] = Section;
+					TabArgs.SectionClose[Parent][Section] = Section
+				end
+			end
 
-					Compkiller:_Animation(Section,TweenInfo.new(0.4,Enum.EasingStyle.Quint),{
-						Size = UDim2.new(1, 0, 0, 35)
-					});
-				end;
-			end;
-
-			WindowArgs.THREADS[Section] = refresh;
-
-			local refreshScale = function()
-				local Childrens = Parent:GetChildren();
-				local Latest = 0;
-				local frameFound = 0;
-				local allscale = 0;
-
-				for i,v: Frame in next , Childrens do task.wait();
-					if v:IsA('Frame') then
-						if v ~= Section then
-							frameFound += 1;
-							allscale += v:GetAttribute('HEIGHTSCALE') or (v.AbsoluteSize.Y/uiScale.Scale);
-
-							if v.LayoutOrder < Section.LayoutOrder then
-								if WindowArgs.THREADS[v] then
-									v:SetAttribute('Height',nil);
-									WindowArgs.THREADS[v]();
-								end;
-
-								Latest += 1;
-							end;
-						end;
-					end;
-				end;
-
-				if frameFound == 0 then
-					Latest = math.huge;
-				end;
-
-				if Latest >= frameFound then
-					local lscale = 25;
-
-					if allscale >= ((Parent.AbsoluteSize.Y/uiScale.Scale) - lscale) or (UIListLayout.AbsoluteContentSize.Y/uiScale.Scale) >= ((Parent.AbsoluteSize.Y/uiScale.Scale) - lscale) then
-						Section:SetAttribute('Height',nil);
-					else
-						local parentScale = 0;
-
-						for i,v in next , Parent:GetChildren() do
-							if v:IsA('Frame') then
-								parentScale += (v:GetAttribute('HEIGHTSCALE') or (v.AbsoluteSize.Y/uiScale.Scale)) + ParentLayout.Padding.Offset;
-							end;
-						end;
-
-						local remainingHeight = (UIListLayout.AbsoluteContentSize.Y/uiScale.Scale) + ((Parent.AbsoluteSize.Y/uiScale.Scale) - (parentScale));
-
-						Section:SetAttribute('Height',remainingHeight);
-					end;
-				else
-					Section:SetAttribute('Height',nil);
-				end;
-
-				refresh();
-			end;
+			local refreshScale = refresh
+			WindowArgs.THREADS[Section] = refresh
 
 			Section.ChildAdded:Connect(function()
-				task.wait()
-				refreshScale();
+				task.defer(refresh)
 			end)
 
-			Section:SetAttribute('HEIGHTSCALE',(UIListLayout.AbsoluteContentSize.Y/uiScale.Scale));
+			UIListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
+				task.defer(refresh)
+			end)
 
-		UIListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
-			Section:SetAttribute('HEIGHTSCALE',math.max((UIListLayout.AbsoluteContentSize.Y/uiScale.Scale) , Section:GetAttribute('HEIGHTSCALE')));
-
-
-			task.defer(refreshScale)
-		end);
-
+			refresh()
 			TabOpenSignal:Connect(function(bool)
 				if bool then
 					Compkiller:_Animation(Section,TweenInfo.new(0.21),{
@@ -9921,7 +9850,7 @@ installAnimeOverlay = function(WindowSignal, config, section)
 
 		nextLabel.Size = animeImageSize
 		nextLabel.Position = animeImageBasePosition
-
+		
 		for _, frameLabel in ipairs(animeAnimationLabels) do
 			if frameLabel ~= nextLabel and (frameLabel.Visible or frameLabel.Active) then
 				frameLabel.Visible = false
@@ -10007,7 +9936,6 @@ installAnimeOverlay = function(WindowSignal, config, section)
 				})
 			end)
 		end
-
 
 		for frameIndex, asset in ipairs(imageAssets) do
 			local imageLabel = UI.new("ImageLabel", {
@@ -10414,6 +10342,5 @@ function NeverZen.new(options)
 	installSettings(window,config)
 	return window
 end
-
 
 return NeverZen
