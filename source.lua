@@ -8572,8 +8572,7 @@ local function createWindow(Config : Window)
 		UIListLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
 			Section:SetAttribute('HEIGHTSCALE',math.max((UIListLayout.AbsoluteContentSize.Y/uiScale.Scale) , Section:GetAttribute('HEIGHTSCALE')));
 
-			-- Recompute the section's allocated height after content changes. Without this,
-			-- sections can keep a stale, too-small height and clip later-added controls.
+
 			task.defer(refreshScale)
 		end);
 
@@ -9669,7 +9668,6 @@ local function loadAnimeOverlayFrames()
 		end
 	end
 
-	-- The hosted hybrid module returns the complete 180-frame playback timeline.
 	ANIME_OVERLAY_FRAME_COUNT = sourceFrameCount
 	cachedAnimeOverlayFrames = frames
 	return cachedAnimeOverlayFrames
@@ -9923,7 +9921,7 @@ installAnimeOverlay = function(WindowSignal, config, section)
 
 		nextLabel.Size = animeImageSize
 		nextLabel.Position = animeImageBasePosition
-		-- Enforce exactly one visible frame, even if a stale label survived an earlier update.
+
 		for _, frameLabel in ipairs(animeAnimationLabels) do
 			if frameLabel ~= nextLabel and (frameLabel.Visible or frameLabel.Active) then
 				frameLabel.Visible = false
@@ -10010,7 +10008,7 @@ installAnimeOverlay = function(WindowSignal, config, section)
 			end)
 		end
 
-		-- Keep one preloaded ImageLabel per frame; only the current frame is visible.
+
 		for frameIndex, asset in ipairs(imageAssets) do
 			local imageLabel = UI.new("ImageLabel", {
 				Name = "AnimeCharacterFrame_" .. tostring(frameIndex),
@@ -10135,8 +10133,7 @@ installAnimeOverlay = function(WindowSignal, config, section)
 		destroyed = true
 		cleanup()
 	end)
-	-- Share the Settings actions section: separate auto-sized sections in one column
-	-- could overlap while their heights and scroll layout were being recalculated.
+
 	local control, busy, wanted
 	local function request(value)
 		wanted = value
