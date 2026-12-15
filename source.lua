@@ -8423,7 +8423,7 @@ local function createWindow(Config : Window)
 			UIListLayout.Parent = Section
 			UIListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 			UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-			UIListLayout.Padding = UDim.new(0, 5)
+			UIListLayout.Padding = UDim.new(0, 3)
 
 			Header.Name = Compkiller:_RandomString()
 			Header.Parent = Section
@@ -9667,6 +9667,7 @@ local function loadAnimeOverlayFrames()
 		end
 	end
 
+	-- The hosted hybrid module returns the complete 180-frame playback timeline.
 	ANIME_OVERLAY_FRAME_COUNT = sourceFrameCount
 	cachedAnimeOverlayFrames = frames
 	return cachedAnimeOverlayFrames
@@ -10159,6 +10160,7 @@ installAnimeOverlay = function(WindowSignal, config, section)
 	setAnimeImageSwitch = function(value)
 		if not destroyed and control:GetValue() ~= value then control:SetValue(value) end
 	end
+	section:AddParagraph({Title="",Content="First load may take a few seconds and briefly freeze the game."})
 	if AnimeImageDefault then task.spawn(request,true) end
 	return function() control:SetValue(AnimeImageDefault) end
 end
@@ -10241,7 +10243,7 @@ local function installSettings(window,config)
         end
     })
     window.ParticlesControl = particles
-    local actions = tab:DrawSection({Name="Actions",Position="right"})
+    local actions = tab:DrawSection({Name="Overlay & actions",Position="right"})
     local resetOverlay = installAnimeOverlay(window,config,actions)
     local reset = false
     actions:AddButton({Name="Reset Window Position",Icon="move",Callback=function()
@@ -10413,5 +10415,6 @@ function NeverZen.new(options)
 	installSettings(window,config)
 	return window
 end
+
 
 return NeverZen
